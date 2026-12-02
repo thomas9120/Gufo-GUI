@@ -77,23 +77,32 @@ class EngineAlignmentTest(unittest.TestCase):
                     "--speculative": "off"}
         for flag, value in expected.items():
             self.assertEqual(command[command.index(flag) + 1], value)
-        for flag in ("--mmproj", "--dspark-model", "--reasoning-effort", "--model-family"):
+        for flag in ("--mmproj", "--dspark-model", "--dflash-model", "--reasoning-effort", "--model-family"):
             self.assertNotIn(flag, command)
 
         with tempfile.TemporaryDirectory(prefix="gufo inkling ") as directory:
             root = Path(directory)
-            exe, model, projector, draft = (root / name for name in (
+            exe, model, projector, dflash, dspark = (root / name for name in (
                 "gufo.exe", "Inkling-2-Mini-UD-Q4_K_XL.gguf", "mmproj-BF16.gguf",
-                "dspark-Inkling-2-Mini-Q8_0.gguf"))
+                "Inkling-2-Mini-DFlash2-Q4_K_M.gguf", "dspark-Inkling-2-Mini-Q8_0.gguf"))
             exe.touch()
-            for gguf in (model, projector, draft):
+            for gguf in (model, projector, dflash, dspark):
                 gguf.write_bytes(b"GGUF")
             configured = values | {"executable": str(exe), "model": str(model), "mmproj": str(projector),
-                                   "speculative": "dspark", "dspark_model": str(draft), "think": "off"}
-            command = build_command(configured, check_files=True)
-            for flag, value in {"--model": str(model), "--mmproj": str(projector), "--speculative": "dspark",
-                                "--dspark-model": str(draft), "--think": "off"}.items():
-                self.assertEqual(command[command.index(flag) + 1], value)
-        for mode in ("mtp", "dflash2"):
-            with self.assertRaisesRegex(ValueError, "Inkling 2 Mini does not support"):
-                validate_settings(values | {"speculative": mode})
+                                   "dflash_model": str(dflash), "dspark_model": str(dspark), "think": "off"}
+            for mode, draft, draft_flag, inactive_flag in (
+                ("dflash2", dflash, "--dflash-model", "--dspark-model"),
+                ("dspark", dspark, "--dspark-model", "--dflash-model"),
+            ):
+                with self.subTest(mode=mode):
+                    settings = configured | {"speculative": mode}
+                    path = root / "launcher.json"
+                    save_document(path, new_document(settings))
+                    restored = resolved_settings(load_document(path))
+                    command = build_command(restored, check_files=True)
+                    for flag, value in {"--model": str(model), "--mmproj": str(projector), "--speculative": mode,
+                                        draft_flag: str(draft), "--think": "off"}.items():
+                        self.assertEqual(command[command.index(flag) + 1], value)
+                    self.assertNotIn(inactive_flag, command)
+        with self.assertRaisesRegex(ValueError, "Inkling 2 Mini does not support"):
+            validate_settings(values | {"speculative": "mtp"})

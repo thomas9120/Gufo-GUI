@@ -15,10 +15,11 @@ Older presets retain unlimited thinking until a budget is explicitly saved.
 
 1. Choose a models folder and select a main GGUF. Browse subfolders or paste
    an absolute path. For split models, select the first shard.
-2. Choose a model family and speculative mode: Off, MTP for Flash-Next,
-   DFlash2 for Qwen3.8-27B, or DSpark for DeepSeek V4 Flash and Inkling 2 Mini.
-   Select the matching sidecar, draft, or support model.
-   The family describes GUI choices; the engine checks actual compatibility.
+2. Choose a model family and speculative mode. Use MTP for Flash-Next, DFlash2
+   for Qwen3.8-27B and Inkling 2 Mini on current Gufo builds, or DSpark for
+   DeepSeek V4 Flash and older Gufo builds that support Inkling DSpark.
+   Select the matching sidecar, draft, or support model, or choose Off.
+   Gufo checks compatibility when loading the selected files.
 3. Optionally select a vision projector. Gufo can auto-discover projectors
    for some models. An incompatible projector can fail during model loading.
 4. Check the executable. New presets default to the official checkout's
@@ -39,8 +40,11 @@ for your model and available memory. Thinking and reasoning controls set
 server defaults; clients can override generation defaults per request.
 
 For **Inkling 2 Mini**, select `Inkling-2-Mini-UD-Q4_K_XL.gguf` as the main
-model and add `mmproj-BF16.gguf` to accept images. For DSpark, select
-`dspark-Inkling-2-Mini-Q8_0.gguf` in the support model field. **Use family
+model and add `mmproj-BF16.gguf` to accept images. For DFlash2, select
+`Inkling-2-Mini-DFlash2-Q4_K_M.gguf` in the draft field. With an older Gufo build
+that supports Inkling DSpark, select `dspark-Inkling-2-Mini-Q8_0.gguf` in the
+support model field. If you upgrade Gufo while using an Inkling DSpark preset,
+select DFlash2 and its matching GGUF, then save the preset. **Use family
 defaults** sets the API name to `inkling-2-mini`, selects the native 1,048,576-token
 context (`0`), enables the model's default high thinking effort, and sets
 temperature 1, top-k 0, top-p 1, and min-p 0. **Lowest effort** can still
