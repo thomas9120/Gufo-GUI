@@ -487,7 +487,7 @@ test("DSpark, reasoning levels and RAM off survive form restoration", async (t) 
   assert.equal(form.values().speculative, "off");
 });
 
-test("Inkling 2 Mini offers its draft, projector guidance and opt-in defaults", async (t) => {
+test("Inkling 2 Mini offers both draft modes, projector guidance and opt-in defaults", async (t) => {
   const env = await setup(t);
   const { createSettingsForm } = await env.use("settings-form.js");
   const { settings, families, modes } = env.initial;
@@ -495,22 +495,33 @@ test("Inkling 2 Mini offers its draft, projector guidance and opt-in defaults", 
 
   edit(env, "model_family", "inkling_2_mini");
   assert.equal(env.$("model_family").selectedOptions[0].textContent, "Inkling 2 Mini");
-  assert.deepEqual(Array.from(env.$("speculative").options, ({ value }) => value), ["off", "dspark"]);
+  assert.deepEqual(Array.from(env.$("speculative").options, ({ value }) => value), ["off", "dflash2", "dspark"]);
   assert.equal(form.values().speculative, "off");
   assert.equal(form.values().context, settings.context);
   assert.match(env.$("mmproj-hint").textContent, /mmproj-BF16\.gguf/);
   assert.equal(env.$("think").querySelector('[value="off"]').textContent, "Lowest effort");
 
-  edit(env, "speculative", "dspark");
-  assert.equal(env.$("dspark_model").closest("[data-speculative-file]").hidden, false);
-  edit(env, "dspark_model", "C:/models/dspark-Inkling-2-Mini-Q8_0.gguf");
+  const dflash = "Inkling-2-Mini-DFlash2-Q4_K_M.gguf";
+  const dspark = "dspark-Inkling-2-Mini-Q8_0.gguf";
+  const dflashField = env.$("dflash_model").closest("[data-speculative-file]");
+  const dsparkField = env.$("dspark_model").closest("[data-speculative-file]");
+  assert.ok(env.$("family-hint").textContent.includes(dflash));
+  edit(env, "speculative", "dflash2");
+  assert.equal(dflashField.hidden, false);
+  assert.equal(dsparkField.hidden, true);
+  edit(env, "dflash_model", `C:/models/${dflash}`);
+  assert.equal(form.values().dflash_model, `C:/models/${dflash}`);
+
+  form.apply({ ...settings, model_family: "inkling_2_mini", speculative: "dspark", dspark_model: `C:/models/${dspark}` });
+  assert.equal(dsparkField.hidden, false);
+  assert.equal(dflashField.hidden, true);
   env.$("family-defaults").click();
   const values = form.values();
   for (const [key, value] of Object.entries(families.inkling_2_mini.defaults)) {
     assert.equal(values[key], value, key);
   }
   assert.equal(values.speculative, "dspark");
-  assert.match(values.dspark_model, /dspark-Inkling-2-Mini/);
+  assert.equal(values.dspark_model, `C:/models/${dspark}`);
 
   edit(env, "model_family", "generic");
   assert.match(env.$("mmproj-hint").textContent, /auto-detect/);

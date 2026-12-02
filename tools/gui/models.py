@@ -24,12 +24,13 @@ MODEL_FAMILIES = {
     },
     "inkling_2_mini": {
         "label": "Inkling 2 Mini",
-        "speculative": ("off", "dspark"),
+        "speculative": ("off", "dflash2", "dspark"),
         "reasoning_effort": REASONING_LEVELS,
         "defaults": {"think": "auto", "reasoning_effort": "auto", "context": 0,
                      "served_model_name": "inkling-2-mini", "temperature": 1.0,
                      "top_k": 0, "top_p": 1.0, "min_p": 0.0},
-        "hint": "Use Inkling-2-Mini-UD-Q4_K_XL.gguf. For DSpark, select dspark-Inkling-2-Mini-Q8_0.gguf.",
+        "hint": ("Use Inkling-2-Mini-UD-Q4_K_XL.gguf. For DFlash2, select Inkling-2-Mini-DFlash2-Q4_K_M.gguf. "
+                 "For DSpark on older Gufo builds, select dspark-Inkling-2-Mini-Q8_0.gguf."),
         "projector_hint": "Select mmproj-BF16.gguf from Inkling 2 Mini to accept images.",
         "thinking_off_label": "Lowest effort",
         "thinking_hint": "Auto uses high effort. Inkling may still emit a short thought at the lowest effort. Clients can override the level per request.",
