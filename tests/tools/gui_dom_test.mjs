@@ -528,6 +528,55 @@ test("Inkling 2 Mini offers both draft modes, projector guidance and opt-in defa
   assert.equal(env.$("think").querySelector('[value="off"]').textContent, "Off");
 });
 
+test("Qwen4 35B-A3B offers MTP with an optional draft file, projector guidance and defaults", async (t) => {
+  const env = await setup(t);
+  const { createSettingsForm } = await env.use("settings-form.js");
+  const { setLanguage } = await env.use("i18n.js");
+  const { settings, families, modes } = env.initial;
+  const form = createSettingsForm({ ...settings, speculative: "mtp", temperature: 0.7, top_p: 1.0, top_k: 0, min_p: 0.1 }, families, modes, () => {});
+
+  const mtpGroup = env.$("mtp_model").closest("[data-speculative-file]");
+  const mtpOptional = mtpGroup.querySelector("[data-speculative-optional]");
+
+  edit(env, "model_family", "qwen4_35b_a3b");
+  assert.equal(env.$("model_family").selectedOptions[0].textContent, "Qwen4 35B-A3B");
+  assert.deepEqual(Array.from(env.$("speculative").options, ({ value }) => value), ["off", "mtp"]);
+  assert.equal(form.values().speculative, "mtp");
+  assert.equal(mtpGroup.hidden, false);
+  assert.equal(mtpOptional.hidden, false);
+  assert.match(env.$("mtp_model").placeholder, /built-in MTP head/);
+  assert.match(env.$("speculative-hint").textContent, /built-in head/);
+  assert.match(env.$("mmproj-hint").textContent, /mmproj-BF16\.gguf/);
+  assert.match(env.$("family-hint").textContent, /own head/);
+  assert.match(env.$("thinking-hint").textContent, /low, high and xhigh/);
+  assert.equal(env.$("think").querySelector('[value="off"]').textContent, "Off");
+
+  setLanguage("zh-CN");
+  assert.equal(env.$("mtp_model").placeholder, "留空以使用模型自带的 MTP 头");
+  assert.match(env.$("speculative-hint").textContent, /模型自带/);
+  setLanguage("en");
+  assert.match(env.$("mtp_model").placeholder, /built-in MTP head/);
+
+  env.$("family-defaults").click();
+  const values = form.values();
+  for (const [key, value] of Object.entries(families.qwen4_35b_a3b.defaults)) {
+    assert.equal(values[key], value, key);
+  }
+  assert.equal(values.served_model_name, "qwen4-35b-a3b-q4");
+  assert.equal(values.think, "auto");
+  assert.equal(values.temperature, 1.0);
+  assert.equal(values.top_p, 0.95);
+  assert.equal(values.top_k, 20);
+  assert.equal(values.min_p, 0.0);
+
+  edit(env, "model_family", "generic");
+  assert.equal(mtpOptional.hidden, true);
+  assert.equal(env.$("mtp_model").placeholder, "Matching shared Q8_0 sidecar");
+  assert.equal(env.$("speculative-hint").textContent, "Match the draft file to your main model.");
+  assert.match(env.$("mmproj-hint").textContent, /auto-detect/);
+  assert.match(env.$("thinking-hint").textContent, /model default/);
+});
+
 test("extension options render dynamically, track dirty state, clear draft options on model change, and preserve unknown saved flags", async (t) => {
   const env = await setup(t);
   const { createSettingsForm, sameSettings } = await env.use("settings-form.js");

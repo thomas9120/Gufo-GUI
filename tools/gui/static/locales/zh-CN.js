@@ -70,6 +70,12 @@ export const messages = {
   "Select mmproj-BF16.gguf from Inkling 2 Mini to accept images.": "要接收图像，请选择 Inkling 2 Mini 的 mmproj-BF16.gguf。",
   "Lowest effort": "最低思考强度",
   "Auto uses high effort. Inkling may still emit a short thought at the lowest effort. Clients can override the level per request.": "自动模式使用高思考强度。Inkling 在最低强度下仍可能输出一小段推理。客户端可逐请求覆盖思考强度。",
+  "Qwen4 35B-A3B": "Qwen4 35B-A3B",
+  "Use Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf. MTP drafts with the model's own head: leave the MTP file blank, or select the first shard or mtp-Qwen4-35B-A3B-Q8_0.gguf.": "请使用 Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf。MTP 使用模型自带的 MTP 头生成草稿：MTP 文件可留空，也可选择第一个分片或 mtp-Qwen4-35B-A3B-Q8_0.gguf。",
+  "Select mmproj-BF16.gguf from Qwen4 35B-A3B to accept images.": "要接收图像，请选择 Qwen4 35B-A3B 的 mmproj-BF16.gguf。",
+  "Auto uses high effort. Gufo maps the levels to Qwen4's low, high and xhigh. Clients can override the level per request.": "自动模式使用高思考强度。Gufo 会将各强度级别映射为 Qwen4 的 low、high 和 xhigh。客户端可逐请求覆盖思考强度。",
+  "Leave blank to use the model's built-in MTP head": "留空以使用模型自带的 MTP 头",
+  "Leave the draft file blank to use the model's built-in head, or select a matching GGUF.": "草稿文件可留空以使用模型自带的头，或选择匹配的 GGUF 文件。",
   "DSpark": "DSpark",
   "DSpark needs a matching DeepSeek V4 Flash support model. Text only; Gufo checks compatibility when loading.": "DSpark \u9700\u8981\u5339\u914d\u7684 DeepSeek V4 Flash \u8f85\u52a9\u6a21\u578b\u3002\u4ec5\u652f\u6301\u6587\u672c\uff1bGufo \u5728\u52a0\u8f7d\u65f6\u68c0\u67e5\u517c\u5bb9\u6027\u3002",
 

@@ -1,4 +1,4 @@
-import { text, rawText, option } from "./i18n.js";
+import { t, text, rawText, option } from "./i18n.js";
 import { $ } from "./api.js";
 
 function sameValue(left, right) {
@@ -231,13 +231,31 @@ export function createSettingsForm(initial, families, modes, onEdit, initialExte
   function update() {
     const family = families[$("model_family").value];
     const mode = $("speculative").value;
+    const optionalDraftModes = family.optional_draft_modes || [];
     for (const [id, spec] of Object.entries(modes)) {
-      if (spec.file_field) document.querySelector(`[data-speculative-file="${spec.file_field}"]`).hidden = mode !== id;
+      if (spec.file_field) {
+        const group = document.querySelector(`[data-speculative-file="${spec.file_field}"]`);
+        group.hidden = mode !== id;
+        const optional = optionalDraftModes.includes(id);
+        const badge = group.querySelector("[data-speculative-optional]");
+        if (badge) badge.hidden = !optional;
+        if (spec.file_field === "mtp_model") {
+          const placeholderKey = optional
+            ? "Leave blank to use the model's built-in MTP head"
+            : "Matching shared Q8_0 sidecar";
+          const input = $(spec.file_field);
+          input.dataset.i18nPlaceholder = placeholderKey;
+          input.placeholder = t(placeholderKey);
+        }
+      }
       if (spec.options_id) {
         $(spec.options_id).hidden = mode !== id;
         $(spec.options_id).disabled = mode !== id;
       }
     }
+    text($("speculative-hint"), optionalDraftModes.includes(mode)
+      ? "Leave the draft file blank to use the model's built-in head, or select a matching GGUF."
+      : "Match the draft file to your main model.");
     $("reasoning_effort").disabled = $("think").value === "off";
     $("reasoning_budget").disabled = $("think").value === "off";
     $("cache_ram_gib").disabled = $("cache_ram_off").checked;

@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from files import check_gguf
+from models import MODEL_FAMILIES
 from settings import validate_settings
 
 
@@ -11,6 +12,27 @@ CLI_FIELDS = (
     "top_k", "top_p", "min_p", "seed", "repeat_penalty", "repeat_last_n",
     "frequency_penalty", "presence_penalty",
 )
+
+DRAFT_MODES = {
+    "mtp": {"field": "mtp_model", "flag": "--mtp-model", "label": "MTP sidecar"},
+    "dspark": {"field": "dspark_model", "flag": "--dspark-model", "label": "DSpark support model"},
+    "dflash2": {"field": "dflash_model", "flag": "--dflash-model", "label": "DFlash2 draft"},
+}
+
+
+def selected_draft(settings):
+    """The speculative mode's draft file, or None when its family leaves it optional and it is unset.
+
+    A required family with an unset file keeps its empty value so Start reports
+    it; an optional one omits the engine flag and lets the model supply its own.
+    """
+    mode = DRAFT_MODES.get(settings["speculative"])
+    if mode is None:
+        return None
+    value = settings[mode["field"]]
+    if value or settings["speculative"] not in MODEL_FAMILIES[settings["model_family"]].get("optional_draft_modes", ()):
+        return value
+    return None
 
 
 def build_command(values, *, check_files=False, extension_info=None):
@@ -22,18 +44,15 @@ def build_command(values, *, check_files=False, extension_info=None):
     draft_options = (extension_info or {}).get("draft_options", {})
     if not isinstance(draft_options, dict):
         draft_options = {}
+    draft = selected_draft(settings)
     if check_files:
         if not settings["executable"] or not Path(settings["executable"]).is_file():
             raise ValueError("Select gufo.exe from a built Gufo directory, with its runtime DLLs.")
         check_gguf(settings["model"], "Model", sharded=True)
         if settings["mmproj"]:
             check_gguf(settings["mmproj"], "Vision projector")
-        if settings["speculative"] == "mtp":
-            check_gguf(settings["mtp_model"], "MTP sidecar")
-        elif settings["speculative"] == "dspark":
-            check_gguf(settings["dspark_model"], "DSpark support model")
-        elif settings["speculative"] == "dflash2":
-            check_gguf(settings["dflash_model"], "DFlash2 draft")
+        if draft is not None:
+            check_gguf(draft, DRAFT_MODES[settings["speculative"]]["label"], sharded=True)
         if settings["cache_disk"]:
             directory = Path(settings["cache_disk_dir"])
             if any(path.exists() and not path.is_dir() for path in (directory, *directory.parents)):
@@ -91,11 +110,8 @@ def build_command(values, *, check_files=False, extension_info=None):
     if settings["mmproj"]:
         command.extend(["--mmproj", settings["mmproj"]])
     command.extend(["--speculative", settings["speculative"]])
-    if settings["speculative"] == "mtp":
-        command.extend(["--mtp-model", settings["mtp_model"]])
-    elif settings["speculative"] == "dspark":
-        command.extend(["--dspark-model", settings["dspark_model"]])
-    elif settings["speculative"] == "dflash2":
-        command.extend(["--dflash-model", settings["dflash_model"]])
+    if draft is not None:
+        mode = DRAFT_MODES[settings["speculative"]]
+        command.extend([mode["flag"], draft])
     command.extend(provider_args)
     return command

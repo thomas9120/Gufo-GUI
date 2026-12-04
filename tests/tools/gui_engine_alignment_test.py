@@ -106,3 +106,52 @@ class EngineAlignmentTest(unittest.TestCase):
                     self.assertNotIn(inactive_flag, command)
         with self.assertRaisesRegex(ValueError, "Inkling 2 Mini does not support"):
             validate_settings(values | {"speculative": "mtp"})
+
+    def test_qwen4_defaults_and_optional_mtp_file_map_to_gufo_arguments(self):
+        family = "qwen4_35b_a3b"
+        values = {"model_family": family, **MODEL_FAMILIES[family]["defaults"]}
+        command = build_command(values)
+        expected = {"--served-model-name": "qwen4-35b-a3b-q4", "--think": "auto",
+                    "--temperature": "1.0", "--top-p": "0.95", "--top-k": "20", "--min-p": "0.0",
+                    "--speculative": "off"}
+        for flag, value in expected.items():
+            self.assertEqual(command[command.index(flag) + 1], value)
+        for flag in ("--mmproj", "--mtp-model", "--reasoning-effort", "--model-family"):
+            self.assertNotIn(flag, command)
+
+        with tempfile.TemporaryDirectory(prefix="gufo qwen4 ") as directory:
+            root = Path(directory)
+            exe, projector, mtp = (root / name for name in (
+                "gufo.exe", "mmproj-BF16.gguf", "mtp-Qwen4-35B-A3B-Q8_0.gguf"))
+            model = root / "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"
+            shard2 = root / "Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf"
+            exe.touch()
+            for gguf in (projector, mtp, model, shard2):
+                gguf.write_bytes(b"GGUF")
+            configured = values | {"executable": str(exe), "model": str(model),
+                                   "mmproj": str(projector), "speculative": "mtp"}
+            # The weights carry the MTP head: launching needs no draft file.
+            path = root / "launcher.json"
+            save_document(path, new_document(configured))
+            restored = resolved_settings(load_document(path))
+            command = build_command(restored, check_files=True)
+            for flag, value in {"--model": str(model), "--mmproj": str(projector),
+                                "--speculative": "mtp"}.items():
+                self.assertEqual(command[command.index(flag) + 1], value)
+            self.assertNotIn("--mtp-model", command)
+            # An explicit draft file still passes through unchanged.
+            for draft in (model, mtp):
+                command = build_command(configured | {"mtp_model": str(draft)}, check_files=True)
+                self.assertEqual(command[command.index("--mtp-model") + 1], str(draft))
+            # Sharded draft files must point to the first shard with all siblings present.
+            with self.assertRaisesRegex(ValueError, "MTP sidecar: select the first shard"):
+                build_command(configured | {"mtp_model": str(shard2)}, check_files=True)
+            incomplete_draft = root / "incomplete-00001-of-00002.gguf"
+            incomplete_draft.write_bytes(b"GGUF")
+            with self.assertRaisesRegex(ValueError, "MTP sidecar: missing shard"):
+                build_command(configured | {"mtp_model": str(incomplete_draft)}, check_files=True)
+            # Families without a built-in MTP head still require the draft file.
+            with self.assertRaisesRegex(ValueError, "MTP sidecar"):
+                build_command(configured | {"model_family": "qwen38_flash_next"}, check_files=True)
+        with self.assertRaisesRegex(ValueError, "Qwen4 35B-A3B does not support"):
+            validate_settings(values | {"speculative": "dflash2"})
