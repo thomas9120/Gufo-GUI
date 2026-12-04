@@ -15,11 +15,12 @@ Older presets retain unlimited thinking until a budget is explicitly saved.
 
 1. Choose a models folder and select a main GGUF. Browse subfolders or paste
    an absolute path. For split models, select the first shard.
-2. Choose a model family and speculative mode. Use MTP for Flash-Next, DFlash2
-   for Qwen3.8-27B and Inkling 2 Mini on current Gufo builds, or DSpark for
-   DeepSeek V4 Flash and older Gufo builds that support Inkling DSpark.
-   Select the matching sidecar, draft, or support model, or choose Off.
-   Gufo checks compatibility when loading the selected files.
+2. Choose a model family and speculative mode. Use MTP for Flash-Next and
+   Qwen4 35B-A3B, DFlash2 for Qwen3.8-27B and Inkling 2 Mini on current Gufo
+   builds, or DSpark for DeepSeek V4 Flash and older Gufo builds that support
+   Inkling DSpark. Select the matching sidecar, draft, or support model, or
+   choose Off; Qwen4 35B-A3B's MTP file is optional. Gufo checks compatibility
+   when loading the selected files.
 3. Optionally select a vision projector. Gufo can auto-discover projectors
    for some models. An incompatible projector can fail during model loading.
 4. Check the executable. New presets default to the official checkout's
@@ -49,6 +50,15 @@ defaults** sets the API name to `inkling-2-mini`, selects the native 1,048,576-t
 context (`0`), enables the model's default high thinking effort, and sets
 temperature 1, top-k 0, top-p 1, and min-p 0. **Lowest effort** can still
 produce a short thought. See [Gufo's Inkling 2 Mini guide](https://github.com/gufo-org/gufo/blob/main/docs/models/inkling-2-mini.md).
+
+For **Qwen4 35B-A3B**, select `Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf`
+as the main model and add `mmproj-BF16.gguf` to accept images. The weights
+carry the model's MTP head, so **MTP** needs no draft file: leave the MTP file
+blank, or select the first shard or `MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf`.
+**Use family defaults** sets the API name to `qwen4-35b-a3b-q4` and keeps the
+model's default thinking, which uses high effort. Gufo maps the reasoning
+levels to the model's `low`, `high` and `xhigh`. See
+[Gufo's Qwen4 35B-A3B guide](https://github.com/gufo-org/gufo/blob/main/docs/models/qwen4-35b-a3b.md).
 
 The API defaults to `http://127.0.0.1:8080/v1` with model name `gufo`.
 The launcher listens only on localhost at port 8090. Changing the engine's
