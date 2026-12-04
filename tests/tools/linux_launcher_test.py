@@ -199,6 +199,92 @@ reject '*prerequisites are missing (ROCm*setup-linux.sh*' run_linux_update
         self.run_bash(body + "export TEST_FAIL=7\nreject '*build failed (exit 7)*' build_gufo\n")
         self.assertEqual(len(log.read_text().splitlines()), 1, "Build ran after configure failed")
 
+    def test_build_cleans_stale_loom_build_on_hrx_revision_change(self):
+        old_rev = "0cd370f2baaa0cfef47cc23007f1a109906f8a52"
+        new_rev = "e2c41a720363911c04606ce0f4417e2d55630352"
+        tools = self.root / "tools & loom"
+        rocm = self.root / "rocm prefix"
+        (rocm / "llvm/bin").mkdir(parents=True)
+        compiler = rocm / "llvm/bin/clang++"
+        compiler.write_text("#!/bin/sh\n", encoding="utf-8")
+        compiler.chmod(0o755)
+        tools.mkdir()
+        state_log = tools / "loom-before-cmake.json"
+        cmake = tools / "cmake"
+        cmake.write_text(
+            "#!/usr/bin/env python3\nimport json, os, sys\nfrom pathlib import Path\n"
+            "if '--build' not in sys.argv:\n"
+            f"    Path({str(state_log)!r}).write_text(json.dumps({{'stale_exists': Path('build/release/loom/b/stale.o').exists(), 'keep_exists': Path('build/release/loom/b/keep.o').exists(), 'cache_exists': Path('build/release/CMakeCache.txt').exists()}}))\n"
+            "else:\n"
+            "    if os.environ.get('TEST_CREATE_LOOM_BUILD', '1') == '1':\n"
+            "        Path('build/release/loom/b').mkdir(parents=True, exist_ok=True)\n"
+            "    Path('build/release/gufo').touch(mode=0o755)\n",
+            encoding="utf-8",
+        )
+        cmake.chmod(0o755)
+        source = self.root / "official & engine"
+        runtime_cmake = source / "src/models/loom/runtime.cmake"
+        runtime_cmake.parent.mkdir(parents=True)
+        (source / "CMakePresets.json").write_text("{}", encoding="utf-8")
+        runtime_cmake.write_text(f"set(GUFO_LOOM_HRX_REVISION {new_rev})\n", encoding="utf-8")
+        build_dir = source / "build/release"
+        build_dir.mkdir(parents=True)
+        (build_dir / "CMakeCache.txt").write_text("# outer build cache\n", encoding="utf-8")
+        loom = build_dir / "loom"
+
+        def run_build(extra_env=""):
+            self.run_bash(
+                f"{extra_env}cmake_bin={shlex.quote(str(cmake))} ninja_bin=/tools/ninja rocm_path={shlex.quote(str(rocm))} jobs=2\n"
+                "build_gufo\n"
+            )
+            return json.loads(state_log.read_text(encoding="utf-8"))
+
+        # 1. Pre-existing v0.2.0 build detected via ExternalProject urlinfo.txt -> cleaned.
+        (loom / "b").mkdir(parents=True)
+        (loom / "b/stale.o").write_text("old", encoding="utf-8")
+        urlinfo = loom / "src/gufo_loom_runtime-stamp/gufo_loom_runtime-urlinfo.txt"
+        urlinfo.parent.mkdir(parents=True)
+        urlinfo.write_text(f"url(s)=https://github.com/ROCm/hrx-system/archive/{old_rev}.tar.gz\n", encoding="utf-8")
+        seen = run_build()
+        self.assertFalse(seen["stale_exists"])
+        self.assertTrue(seen["cache_exists"])
+        self.assertEqual((loom / ".gufo-gui-hrx-revision").read_text(encoding="utf-8").strip(), new_rev)
+
+        # 2. Matching revision -> preserved for incremental rebuild.
+        (loom / "b/keep.o").write_text("keep", encoding="utf-8")
+        urlinfo.parent.mkdir(parents=True, exist_ok=True)
+        urlinfo.write_text(f"url(s)=https://github.com/ROCm/hrx-system/archive/{new_rev}.tar.gz\n", encoding="utf-8")
+        seen = run_build()
+        self.assertTrue(seen["keep_exists"])
+
+        # 3. Interrupted build on target revision (no stamp yet, only target archive) -> preserved.
+        (loom / ".gufo-gui-hrx-revision").unlink()
+        (loom / f"src/{new_rev}.tar.gz").write_text("new", encoding="utf-8")
+        seen = run_build()
+        self.assertTrue(seen["keep_exists"])
+
+        # 4. Retry after failed prior upgrade (urlinfo already updated, old archive still in loom/src) -> cleaned.
+        (loom / ".gufo-gui-hrx-revision").unlink()
+        (loom / "b/stale.o").write_text("old", encoding="utf-8")
+        (loom / f"src/{old_rev}.tar.gz").write_text("old", encoding="utf-8")
+        seen = run_build()
+        self.assertFalse(seen["stale_exists"])
+        self.assertEqual((loom / ".gufo-gui-hrx-revision").read_text(encoding="utf-8").strip(), new_rev)
+
+        # 5. Recorded stamp mismatch (even without urlinfo.txt) -> cleaned.
+        (loom / "b/stale.o").write_text("old", encoding="utf-8")
+        (loom / ".gufo-gui-hrx-revision").write_text(f"{old_rev}\n", encoding="utf-8")
+        seen = run_build()
+        self.assertFalse(seen["stale_exists"])
+        self.assertEqual((loom / ".gufo-gui-hrx-revision").read_text(encoding="utf-8").strip(), new_rev)
+
+        # 6. No-op when loom/b is absent (e.g. pkg-config or excluded extension) or runtime.cmake is absent.
+        shutil.rmtree(loom)
+        run_build("export TEST_CREATE_LOOM_BUILD=0\n")
+        self.assertFalse(loom.exists())
+        runtime_cmake.unlink()
+        run_build("export TEST_CREATE_LOOM_BUILD=0\n")
+
     def test_all_entrypoints_work_from_other_directory_and_forward_quoted_paths(self):
         for wrapper, script, message in (("setup-linux.sh", "setup.sh", "setup stopped"),
                                          ("update-linux.sh", "update.sh", "update stopped"),

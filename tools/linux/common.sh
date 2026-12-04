@@ -269,8 +269,69 @@ initialize_gufo_source() {
   assert_gufo_source "$git"
 }
 
+loom_hrx_revision() {
+  local runtime="$engine_root/src/models/loom/runtime.cmake" line
+  local rev_re='^[[:space:]]*set[[:space:]]*\([[:space:]]*GUFO_LOOM_HRX_REVISION[[:space:]]+"?([A-Za-z0-9._-]+)"?[[:space:]]*\)'
+  [[ -f $runtime ]] || return 0
+  while IFS= read -r line || [[ -n $line ]]; do
+    line=${line%$'\r'}
+    if [[ $line =~ $rev_re ]]; then
+      printf '%s\n' "${BASH_REMATCH[1]}"
+      return 0
+    fi
+  done <"$runtime"
+}
+
+clean_stale_loom_build() {
+  local target_rev=$1
+  local loom_dir="$engine_root/build/$preset/loom"
+  local stamp_file="$loom_dir/.gufo-gui-hrx-revision"
+  local urlinfo="$loom_dir/src/gufo_loom_runtime-stamp/gufo_loom_runtime-urlinfo.txt"
+  local url_re='^url\(s\)=.*/([A-Za-z0-9._-]+)\.tar\.gz[[:space:]]*$'
+  local reason="" recorded="" line archive name archive_rev
+  [[ -n $target_rev && -d $loom_dir/b ]] || return 0
+  if [[ -f $stamp_file ]]; then
+    IFS= read -r recorded <"$stamp_file" || true
+    recorded=${recorded%$'\r'}
+    if [[ -n $recorded && $recorded != "$target_rev" ]]; then
+      reason="previous revision $recorded != $target_rev"
+    fi
+  fi
+  if [[ -z $reason && -f $urlinfo ]]; then
+    while IFS= read -r line || [[ -n $line ]]; do
+      line=${line%$'\r'}
+      if [[ $line =~ $url_re ]]; then
+        if [[ ${BASH_REMATCH[1]} != "$target_rev" ]]; then
+          reason="cached ExternalProject revision ${BASH_REMATCH[1]} != $target_rev"
+        fi
+        break
+      fi
+    done <"$urlinfo"
+  fi
+  if [[ -z $reason && $recorded != "$target_rev" && -d $loom_dir/src ]]; then
+    for archive in "$loom_dir/src"/*.tar.gz; do
+      [[ -f $archive ]] || continue
+      name=$(basename -- "$archive")
+      archive_rev=${name%.tar.gz}
+      if [[ $archive_rev != "$target_rev" ]]; then
+        reason="stale archive $name for target revision $target_rev"
+        break
+      fi
+    done
+  fi
+  [[ -n $reason ]] || return 0
+  info "Cleaning stale Loom runtime build at $loom_dir ($reason)..."
+  rm -rf -- "$loom_dir"
+}
+
+save_loom_hrx_revision() {
+  local target_rev=$1 loom_dir="$engine_root/build/$preset/loom"
+  [[ -n $target_rev && -d $loom_dir/b ]] || return 0
+  printf '%s\n' "$target_rev" >"$loom_dir/.gufo-gui-hrx-revision"
+}
+
 build_gufo() {
-  local compiler ext joined=""
+  local compiler ext joined="" loom_rev=""
   local -a configure=(--preset "$preset" "-DCMAKE_MAKE_PROGRAM=$ninja_bin" -DGUFO_ENABLE_WARNINGS=OFF
     "-DCMAKE_PREFIX_PATH=$rocm_path")
   [[ -f $engine_root/CMakePresets.json ]] || die "Missing upstream CMakePresets.json in $engine_root. Update official Gufo main first."
@@ -285,12 +346,15 @@ build_gufo() {
   configure+=("-DGUFO_EXTENSION_DIRS=$joined")
   # A system Clang found first cannot compile HIP for gfx1151.
   if compiler=$(rocm_hip_compiler "$rocm_path"); then configure+=("-DCMAKE_HIP_COMPILER=$compiler"); fi
+  loom_rev=$(loom_hrx_revision)
+  clean_stale_loom_build "$loom_rev"
   (
     cd -- "$engine_root" &&
       PATH="$(dirname -- "$cargo_bin"):$(dirname -- "$rustc_bin"):$rocm_path/bin:$PATH" "$cmake_bin" "${configure[@]}" &&
       PATH="$(dirname -- "$cargo_bin"):$(dirname -- "$rustc_bin"):$rocm_path/bin:$PATH" "$cmake_bin" --build --preset "$preset" --target gufo --parallel "$jobs"
   ) || die "Official Gufo build failed (exit $?). See the compiler output above."
   [[ -x $engine ]] || die "The build completed without producing build/$preset/gufo."
+  save_loom_hrx_revision "$loom_rev"
 }
 
 update_installed_extensions() {
