@@ -37,8 +37,68 @@ if ($ExtensionDirs) {
 } else {
   Remove-Item Env:GUFO_EXTENSION_DIRS -ErrorAction SilentlyContinue
 }
+function Get-GufoLoomHrxRevision([string]$SourcePath) {
+  $runtime = Join-Path $SourcePath "src\models\loom\runtime.cmake"
+  if (-not (Test-Path -LiteralPath $runtime)) { return "" }
+  foreach ($line in (Get-Content -LiteralPath $runtime)) {
+    if ($line -match '^\s*set\s*\(\s*GUFO_LOOM_HRX_REVISION\s+"?([A-Za-z0-9._-]+)"?\s*\)') {
+      return $Matches[1]
+    }
+  }
+  return ""
+}
+
+function Clear-StaleLoomBuild([string]$BuildPath, [string]$TargetRevision) {
+  $loomDir = Join-Path $BuildPath "loom"
+  if (-not $TargetRevision -or -not (Test-Path -LiteralPath (Join-Path $loomDir "b"))) { return }
+  $stampFile = Join-Path $loomDir ".gufo-gui-hrx-revision"
+  $urlInfo = Join-Path $loomDir "src\gufo_loom_runtime-stamp\gufo_loom_runtime-urlinfo.txt"
+  $reason = ""
+  $recorded = ""
+  if (Test-Path -LiteralPath $stampFile) {
+    $recorded = ((Get-Content -LiteralPath $stampFile -ErrorAction SilentlyContinue | Select-Object -First 1) -as [string])
+    if ($recorded) { $recorded = $recorded.Trim() }
+    if ($recorded -and $recorded -ne $TargetRevision) {
+      $reason = "previous revision $recorded != $TargetRevision"
+    }
+  }
+  if (-not $reason -and (Test-Path -LiteralPath $urlInfo)) {
+    foreach ($line in (Get-Content -LiteralPath $urlInfo)) {
+      if ($line -match '^url\(s\)=.*/([A-Za-z0-9._-]+)\.tar\.gz\s*$') {
+        if ($Matches[1] -ne $TargetRevision) {
+          $reason = "cached ExternalProject revision $($Matches[1]) != $TargetRevision"
+        }
+        break
+      }
+    }
+  }
+  if (-not $reason -and $recorded -ne $TargetRevision) {
+    $loomSrc = Join-Path $loomDir "src"
+    if (Test-Path -LiteralPath $loomSrc) {
+      foreach ($archive in (Get-ChildItem -LiteralPath $loomSrc -Filter "*.tar.gz" -File -ErrorAction SilentlyContinue)) {
+        $archiveRev = $archive.Name.Substring(0, $archive.Name.Length - 7)
+        if ($archiveRev -ne $TargetRevision) {
+          $reason = "stale archive $($archive.Name) for target revision $TargetRevision"
+          break
+        }
+      }
+    }
+  }
+  if (-not $reason) { return }
+  Write-Host "Cleaning stale Loom runtime build at $loomDir ($reason)..." -ForegroundColor Cyan
+  Remove-Item -LiteralPath $loomDir -Recurse -Force
+}
+
+function Save-GufoLoomHrxRevision([string]$BuildPath, [string]$TargetRevision) {
+  $loomDir = Join-Path $BuildPath "loom"
+  if (-not $TargetRevision -or -not (Test-Path -LiteralPath (Join-Path $loomDir "b"))) { return }
+  Set-Content -LiteralPath (Join-Path $loomDir ".gufo-gui-hrx-revision") -Value $TargetRevision -Encoding Ascii
+}
+
 & $Python (Join-Path $source "tools\windows\patch_sdk_math.py") $env:HIP_PATH
 if ($LASTEXITCODE -ne 0) { throw "Upstream's SDK header patch failed (exit $LASTEXITCODE)." }
+$loomRevision = Get-GufoLoomHrxRevision $source
+Clear-StaleLoomBuild $env:GUFO_BUILD_DIR $loomRevision
 Push-Location -LiteralPath $source
 try {
   & "$PSScriptRoot\build-upstream.cmd"
@@ -47,3 +107,4 @@ try {
 if (-not (Test-Path -LiteralPath (Join-Path $source "build\windows-release\gufo.exe"))) {
   throw "The build completed without producing build\windows-release\gufo.exe."
 }
+Save-GufoLoomHrxRevision $env:GUFO_BUILD_DIR $loomRevision

@@ -338,6 +338,104 @@ Assert (-not (Test-Path -LiteralPath (Join-Path $vcpkgPath 'bootstrapped'))) 'Un
         self.assertNotIn('\\', patch_log.read_text())
         self.assertEqual((source / "build/windows-release/test.dll").read_bytes(), b"runtime")
 
+    def test_build_wrapper_cleans_stale_loom_build_on_hrx_revision_change(self):
+        old_rev = "0cd370f2baaa0cfef47cc23007f1a109906f8a52"
+        new_rev = "e2c41a720363911c04606ce0f4417e2d55630352"
+        recorder = self.root / "record.py"
+        recorder.write_text(
+            "import json, os, sys\nfrom pathlib import Path\n"
+            "if '--build' not in sys.argv:\n"
+            "    Path('loom-before-cmake.json').write_text(json.dumps({\n"
+            "        'stale_exists': Path('build/windows-release/loom/b/stale.obj').exists(),\n"
+            "        'keep_exists': Path('build/windows-release/loom/b/keep.obj').exists(),\n"
+            "        'cache_exists': Path('build/windows-release/CMakeCache.txt').exists(),\n"
+            "    }))\n"
+            "else:\n"
+            "    if os.environ.get('TEST_CREATE_LOOM_BUILD', '1') == '1':\n"
+            "        Path('build/windows-release/loom/b').mkdir(parents=True, exist_ok=True)\n"
+            "    Path('build/windows-release/gufo.exe').touch()\n",
+            encoding="utf-8",
+        )
+        self.run_ps(
+            f"$oldRev = {quote(old_rev)}\n"
+            f"$newRev = {quote(new_rev)}\n"
+            f"$buildScript = {quote(ROOT / 'tools/windows/build.ps1')}\n"
+            f"$pythonExe = {quote(sys.executable)}\n"
+            f"$recorder = {quote(recorder)}\n" + r'''
+$source = Join-Path $root 'upstream & loom'
+New-Item -ItemType Directory -Path (Join-Path $source 'tools/windows'), (Join-Path $source 'src/models/loom'), (Join-Path $source 'VC/Auxiliary/Build'), (Join-Path $source 'build/windows-release/vcpkg_installed/x64-windows-release/bin') -Force | Out-Null
+Set-Content -LiteralPath (Join-Path $source 'CMakePresets.json') -Value '{}'
+Set-Content -LiteralPath (Join-Path $source 'tools/windows/patch_sdk_math.py') -Value 'import sys'
+$runtimeCmake = Join-Path $source 'src/models/loom/runtime.cmake'
+Set-Content -LiteralPath $runtimeCmake -Value "set(GUFO_LOOM_HRX_REVISION $newRev)"
+Set-Content -LiteralPath (Join-Path $source 'VC/Auxiliary/Build/vcvars64.bat') -Value "@echo off`r`nset `"VCToolsRedistDir=`"`r`nexit /b 0"
+$cmake = Join-Path $source 'cmake.cmd'
+Set-Content -LiteralPath $cmake -Value "@echo off`r`n`"$pythonExe`" `"$recorder`" %*`r`nexit /b %errorlevel%"
+$buildDir = Join-Path $source 'build/windows-release'
+Set-Content -LiteralPath (Join-Path $buildDir 'CMakeCache.txt') -Value '# outer build cache'
+$loom = Join-Path $buildDir 'loom'
+$urlInfo = Join-Path $loom 'src/gufo_loom_runtime-stamp/gufo_loom_runtime-urlinfo.txt'
+$stamp = Join-Path $loom '.gufo-gui-hrx-revision'
+function Get-Command { param($Name, $CommandType, $ErrorAction)
+  if ($Name -eq 'cmake.exe') { [pscustomobject]@{Source=$cmake} }
+  else { [pscustomobject]@{Source=$Name} }
+}
+function Invoke-TestBuild {
+  & $buildScript -GufoPath $source -VisualStudio $source -Rocm $root -Vcpkg $root -Ninja $pythonExe -Python $pythonExe
+  Assert ($LASTEXITCODE -eq 0) 'Build wrapper failed'
+  return (Get-Content -LiteralPath (Join-Path $source 'loom-before-cmake.json') -Raw | ConvertFrom-Json)
+}
+
+# 1. Pre-existing v0.2.0 build detected via ExternalProject urlinfo.txt -> cleaned.
+New-Item -ItemType Directory -Path (Join-Path $loom 'b'), (Split-Path $urlInfo) -Force | Out-Null
+Set-Content -LiteralPath (Join-Path $loom 'b/stale.obj') -Value 'old'
+Set-Content -LiteralPath $urlInfo -Value "url(s)=https://github.com/ROCm/hrx-system/archive/$oldRev.tar.gz"
+$seen = Invoke-TestBuild
+Assert (-not $seen.stale_exists) 'Stale Loom build was not cleaned on urlinfo mismatch'
+Assert $seen.cache_exists 'Outer build cache was unexpectedly removed'
+Assert (((Get-Content -LiteralPath $stamp -Raw).Trim()) -eq $newRev) 'Target HRX revision was not recorded'
+
+# 2. Matching revision -> preserved for incremental rebuild.
+Set-Content -LiteralPath (Join-Path $loom 'b/keep.obj') -Value 'keep'
+New-Item -ItemType Directory -Path (Split-Path $urlInfo) -Force | Out-Null
+Set-Content -LiteralPath $urlInfo -Value "url(s)=https://github.com/ROCm/hrx-system/archive/$newRev.tar.gz"
+$seen = Invoke-TestBuild
+Assert $seen.keep_exists 'Matching Loom build was unnecessarily cleaned'
+
+# 3. Interrupted build on target revision (no stamp yet, only target archive) -> preserved.
+Remove-Item -LiteralPath $stamp
+Set-Content -LiteralPath (Join-Path $loom "src/$newRev.tar.gz") -Value 'new'
+$seen = Invoke-TestBuild
+Assert $seen.keep_exists 'Interrupted build on target revision was unnecessarily cleaned'
+
+# 4. Retry after failed prior upgrade (urlinfo already updated, old archive still in loom/src) -> cleaned.
+Remove-Item -LiteralPath $stamp
+Set-Content -LiteralPath (Join-Path $loom 'b/stale.obj') -Value 'old'
+Set-Content -LiteralPath (Join-Path $loom "src/$oldRev.tar.gz") -Value 'old'
+$seen = Invoke-TestBuild
+Assert (-not $seen.stale_exists) 'Failed prior upgrade with leftover archive was not cleaned'
+Assert (((Get-Content -LiteralPath $stamp -Raw).Trim()) -eq $newRev) 'Target HRX revision was not recorded after archive cleanup'
+
+# 5. Recorded stamp mismatch (even without urlinfo.txt) -> cleaned.
+Set-Content -LiteralPath (Join-Path $loom 'b/stale.obj') -Value 'old'
+Set-Content -LiteralPath $stamp -Value $oldRev
+$seen = Invoke-TestBuild
+Assert (-not $seen.stale_exists) 'Stale Loom build was not cleaned on stamp mismatch'
+
+# 6. No-op when loom/b is absent (e.g. pkg-config or excluded extension) or runtime.cmake is absent.
+Remove-Item -LiteralPath $loom -Recurse -Force
+$env:TEST_CREATE_LOOM_BUILD = '0'
+try {
+  $null = Invoke-TestBuild
+  Assert (-not (Test-Path -LiteralPath $loom)) 'Loom directory was created when loom/b was not built'
+  Remove-Item -LiteralPath $runtimeCmake
+  $null = Invoke-TestBuild
+} finally {
+  Remove-Item Env:TEST_CREATE_LOOM_BUILD -ErrorAction SilentlyContinue
+}
+'''
+        )
+
     def test_runtime_staging_matches_selected_visual_studio_openmp(self):
         self.run_ps(f"$stage = {quote(ROOT / 'tools/windows/stage-runtime.ps1')}\n" + r'''
 $build = Join-Path $root 'engine build'
