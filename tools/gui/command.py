@@ -52,7 +52,7 @@ def build_command(values, *, check_files=False, extension_info=None):
         if settings["mmproj"]:
             check_gguf(settings["mmproj"], "Vision projector")
         if draft is not None:
-            check_gguf(draft, DRAFT_MODES[settings["speculative"]]["label"])
+            check_gguf(draft, DRAFT_MODES[settings["speculative"]]["label"], sharded=True)
         if settings["cache_disk"]:
             directory = Path(settings["cache_disk_dir"])
             if any(path.exists() and not path.is_dir() for path in (directory, *directory.parents)):

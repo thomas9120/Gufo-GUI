@@ -45,7 +45,7 @@
           <div class="divider"></div>
           <label for="speculative" data-i18n="Speculative decoding">Speculative decoding</label>
           <select id="speculative" name="speculative"></select>
-          <div data-speculative-file="mtp_model" hidden><label for="mtp_model" data-i18n="MTP sidecar">MTP sidecar</label>
+          <div data-speculative-file="mtp_model" hidden><label for="mtp_model"><span class="i18n-text" data-i18n="MTP sidecar">MTP sidecar</span> <span class="optional" data-speculative-optional data-i18n="optional" hidden>optional</span></label>
             <div class="path-row"><input id="mtp_model" name="mtp_model" type="text" spellcheck="false" placeholder="Matching shared Q8_0 sidecar" data-i18n-placeholder="Matching shared Q8_0 sidecar"><button type="button" data-browse="mtp_model" data-kind="gguf" aria-label="Choose MTP sidecar" data-i18n="Choose" data-i18n-aria-label="Choose MTP sidecar">Choose</button></div>
             <p id="mtp_model-filename" class="selected-file"></p>
           </div>
@@ -58,7 +58,7 @@
             <div class="path-row"><input id="dspark_model" name="dspark_model" type="text" spellcheck="false"><button type="button" data-browse="dspark_model" data-kind="gguf" aria-label="Choose DSpark support model" data-i18n="Choose" data-i18n-aria-label="Choose DSpark support model">Choose</button></div>
             <p id="dspark_model-filename" class="selected-file"></p>
           </div>
-          <p class="hint" data-i18n="Match the draft file to your main model.">Match the draft file to your main model.</p>
+          <p id="speculative-hint" class="hint" data-i18n="Match the draft file to your main model.">Match the draft file to your main model.</p>
           <label for="mmproj"><span class="i18n-text" data-i18n="Vision projector">Vision projector</span> <span class="optional" data-i18n="optional">optional</span></label>
           <div class="path-row"><input id="mmproj" name="mmproj" type="text" spellcheck="false" aria-describedby="mmproj-hint"><button type="button" data-browse="mmproj" data-kind="gguf" aria-label="Choose vision projector" data-i18n="Choose" data-i18n-aria-label="Choose vision projector">Choose</button></div>
           <p id="mmproj-filename" class="selected-file"></p>

@@ -112,6 +112,7 @@ class EngineAlignmentTest(unittest.TestCase):
         values = {"model_family": family, **MODEL_FAMILIES[family]["defaults"]}
         command = build_command(values)
         expected = {"--served-model-name": "qwen4-35b-a3b-q4", "--think": "auto",
+                    "--temperature": "1.0", "--top-p": "0.95", "--top-k": "20", "--min-p": "0.0",
                     "--speculative": "off"}
         for flag, value in expected.items():
             self.assertEqual(command[command.index(flag) + 1], value)
@@ -123,9 +124,9 @@ class EngineAlignmentTest(unittest.TestCase):
             exe, projector, mtp = (root / name for name in (
                 "gufo.exe", "mmproj-BF16.gguf", "mtp-Qwen4-35B-A3B-Q8_0.gguf"))
             model = root / "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"
+            shard2 = root / "Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf"
             exe.touch()
-            for gguf in (projector, mtp, model,
-                         root / "Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf"):
+            for gguf in (projector, mtp, model, shard2):
                 gguf.write_bytes(b"GGUF")
             configured = values | {"executable": str(exe), "model": str(model),
                                    "mmproj": str(projector), "speculative": "mtp"}
@@ -142,6 +143,13 @@ class EngineAlignmentTest(unittest.TestCase):
             for draft in (model, mtp):
                 command = build_command(configured | {"mtp_model": str(draft)}, check_files=True)
                 self.assertEqual(command[command.index("--mtp-model") + 1], str(draft))
+            # Sharded draft files must point to the first shard with all siblings present.
+            with self.assertRaisesRegex(ValueError, "MTP sidecar: select the first shard"):
+                build_command(configured | {"mtp_model": str(shard2)}, check_files=True)
+            incomplete_draft = root / "incomplete-00001-of-00002.gguf"
+            incomplete_draft.write_bytes(b"GGUF")
+            with self.assertRaisesRegex(ValueError, "MTP sidecar: missing shard"):
+                build_command(configured | {"mtp_model": str(incomplete_draft)}, check_files=True)
             # Families without a built-in MTP head still require the draft file.
             with self.assertRaisesRegex(ValueError, "MTP sidecar"):
                 build_command(configured | {"model_family": "qwen38_flash_next"}, check_files=True)
