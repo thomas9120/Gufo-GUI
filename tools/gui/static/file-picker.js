@@ -85,7 +85,8 @@ export function initFilePicker(homeFolder) {
       browse(current || modelsDir, fallback);
     } else {
       const path = current && parent !== current ? parent : modelsDir;
-      browse(path);
+      if (pickerTarget === "model" && modelsDir) browse(modelsDir, path);
+      else browse(path);
     }
   });
   $("close-picker").addEventListener("click", () => $("file-dialog").close());

@@ -329,6 +329,51 @@ test("file picker selection follows the same model-change rules", async (t) => {
   assert.equal(env.$("file-dialog").open, false);
 });
 
+test("main model picker uses the updated Models folder after restoring settings", async (t) => {
+  const env = await setup(t);
+  const oldFolder = "C:\\old-models";
+  const newFolder = "D:\\new-models";
+  const oldModel = `${oldFolder}\\old.gguf`;
+  const newModel = `${newFolder}\\new.gguf`;
+  env.initial.saved = true;
+  env.initial.document.launcher.models_dir = env.initial.settings.models_dir = oldFolder;
+  env.initial.document.presets[0].settings.model = env.initial.settings.model = oldModel;
+  env.window.fetch = async (url) => {
+    let response;
+    if (url.startsWith("/api/browse?")) {
+      const { searchParams } = new URL(url, "http://localhost");
+      const path = searchParams.get("path");
+      const entries = path === newFolder && searchParams.get("kind") === "gguf"
+        ? [{ name: "new.gguf", path: newModel, directory: false, shards: 1 }]
+        : [];
+      response = { path, parent: path, roots: [oldFolder], entries };
+    } else {
+      response = url === "/api/settings" ? env.initial
+        : url === "/api/status" ? { state: "stopped", logs: [], pid: null }
+        : url === "/api/preview" ? { command: "gufo" }
+        : assert.fail(`Unexpected request ${url}`);
+    }
+    return { ok: true, json: async () => response };
+  };
+  const browse = (id) => env.window.document.querySelector(`[data-browse="${id}"]`).click();
+
+  await env.use("app.js"); await tick();
+  assert.equal(env.$("models_dir").value, oldFolder);
+  assert.equal(env.$("model").value, oldModel);
+  browse("models_dir"); await tick();
+  env.$("picker-path").value = newFolder;
+  env.$("picker-go").click(); await tick();
+  env.$("select-folder").click();
+  assert.equal(env.$("models_dir").value, newFolder);
+  assert.equal(env.$("model").value, oldModel);
+  assert.equal(env.$("saved-state").textContent, "Unsaved changes");
+
+  browse("model"); await tick();
+  assert.equal(env.$("picker-path").value, newFolder);
+  env.$("picker-entries").querySelector("button").click();
+  assert.equal(env.$("model").value, newModel);
+});
+
 test("runtime display reports the launch snapshot independently of form edits", async (t) => {
   const env = await setup(t);
   const { createRuntime } = await env.use("runtime.js");
