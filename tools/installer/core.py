@@ -28,14 +28,20 @@ PHASES = {"inspect": "Inspect machine and tools", "tools": "Prepare build tools"
           "gui": "Prepare GUI environment", "complete": "Finish"}
 
 
+def github_repo_slug(repo):
+    match = GITHUB_REPO_PATTERN.fullmatch(repo.strip())
+    if match and match.group(2) not in (".", ".."):
+        return "/".join(match.groups()).lower()
+    return None
+
+
 def validate_repository(value):
     if not isinstance(value, str):
         raise ValueError("gufo_repo: enter a GitHub HTTPS URL like https://github.com/owner/repo.git.")
     cleaned = value.strip()
     if not cleaned:
         return ""
-    match = GITHUB_REPO_PATTERN.fullmatch(cleaned)
-    if not match or match.group(2) in (".", ".."):
+    if github_repo_slug(cleaned) is None:
         raise ValueError("gufo_repo: enter a GitHub HTTPS URL like https://github.com/owner/repo.git.")
     return cleaned
 
@@ -57,8 +63,7 @@ def validate_branch(value):
 
 
 def is_official_repository(repo):
-    match = GITHUB_REPO_PATTERN.fullmatch((repo or REPOSITORY).strip())
-    return bool(match and match.group(1).lower() == "gufo-org" and match.group(2).lower() == "gufo")
+    return github_repo_slug(repo or REPOSITORY) == "gufo-org/gufo"
 
 
 @dataclass
@@ -107,18 +112,30 @@ def load_options(root=ROOT, windows=None):
     windows = os.name == "nt" if windows is None else windows
     options = Options()
     state = root / "build" / ("windows-setup.json" if windows else "linux-setup.json")
-    for path, keys in ((state, {"GufoPath": "gufo_path", "GufoRepo": "gufo_repo", "GufoBranch": "gufo_branch",
-                                "Rocm": "rocm", "Vcpkg": "vcpkg"}),
-                       (root / "build/installer-options.json", None)):
+    state_keys = {"GufoPath": "gufo_path", "GufoRepo": "gufo_repo", "GufoBranch": "gufo_branch",
+                  "Rocm": "rocm", "Vcpkg": "vcpkg"}
+    source_fields = ("gufo_path", "gufo_repo", "gufo_branch")
+    source_mtime = None
+    for path, keys in ((state, state_keys), (root / "build/installer-options.json", None)):
         try:
-            values = json.loads(path.read_text(encoding="utf-8-sig"))
+            with path.open(encoding="utf-8-sig") as file:
+                modified = os.fstat(file.fileno()).st_mtime_ns
+                values = json.load(file)
             if not isinstance(values, dict):
                 continue
-            candidate = Options(**asdict(options))
-            for source, target in (keys or {key: key for key in asdict(options)}).items():
-                if source in values:
-                    setattr(candidate, target, values[source])
-            options = candidate.validate(root)
+            current = asdict(options)
+            overrides = {target: values[source] for source, target in (keys or {key: key for key in current}).items()
+                         if source in values}
+            # Both entry points save the source. Keep the latest selection together.
+            use_source = any(key in overrides for key in source_fields) and (source_mtime is None or modified >= source_mtime)
+            if use_source:
+                overrides = dict.fromkeys(source_fields, "") | overrides
+            else:
+                for key in source_fields:
+                    overrides.pop(key, None)
+            options = Options(**(current | overrides)).validate(root)
+            if use_source:
+                source_mtime = modified
         except (OSError, ValueError, TypeError):
             continue
     return options

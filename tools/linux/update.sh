@@ -61,7 +61,7 @@ run_linux_update() {
   fi
   installer_phase source
   info "Updating Gufo ($branch) from $repository at $engine_root..."
-  setup_command "$git_bin" -C "$engine_root" pull --ff-only --no-rebase --no-autostash "$repository" "$branch"
+  setup_command "$git_bin" -C "$engine_root" pull --ff-only --no-rebase --no-autostash "$repository" "refs/heads/$branch"
   assert_engine_stopped
   save_setup_state
   installer_phase build

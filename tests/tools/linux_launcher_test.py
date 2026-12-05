@@ -123,6 +123,7 @@ branch=$fork_branch
 git init -q -b "$fork_branch" "$engine_root"
 commit --allow-empty -m initial
 git -C "$engine_root" remote add origin "$fork_repo"
+git -C "$engine_root" tag "$fork_branch"
 assert_gufo_source git
 git -C "$engine_root" remote set-url origin 'git@github.com:Alice/My_Gufo-Fork.git'
 assert_gufo_source git
@@ -168,7 +169,7 @@ PY
 repository=$default_repository
 branch=$default_branch
 run_linux_update >/dev/null
-[[ ${events[0]} == "/tools/git -C $engine_root pull --ff-only --no-rebase --no-autostash $fork_repo dev" ]] ||
+[[ ${events[0]} == "/tools/git -C $engine_root pull --ff-only --no-rebase --no-autostash $fork_repo refs/heads/dev" ]] ||
   fail "Updater pulled wrong fork/branch: ${events[0]}"
 [[ $(saved_value GufoRepo) == "$fork_repo" && $(saved_value GufoBranch) == dev ]] || fail 'Fork repo/branch not saved'
 
@@ -239,7 +240,7 @@ assert_gufo_source() { :; }
 build_gufo() { events+=("build $engine_root"); }
 setup_command() { events+=("$*"); }
 run_linux_update >/dev/null
-[[ ${events[0]} == "/tools/git -C $engine_root pull --ff-only --no-rebase --no-autostash $repository main" ]] ||
+[[ ${events[0]} == "/tools/git -C $engine_root pull --ff-only --no-rebase --no-autostash $repository refs/heads/main" ]] ||
   fail "Updater pulled the wrong source: ${events[0]}"
 [[ ${events[1]} == "build $engine_root" ]] || fail 'Updater rebuilt the wrong source'
 setup_command() { die 'simulated pull failure'; }

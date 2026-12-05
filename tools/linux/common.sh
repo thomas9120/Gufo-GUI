@@ -324,7 +324,7 @@ assert_engine_stopped() {
 }
 
 assert_gufo_source() {
-  local git=$1 top remote current_branch changes expected_slug actual_slug target_label
+  local git=$1 top remote head_ref changes expected_slug actual_slug target_label
   expected_slug=$(github_repo_slug "$repository") || die "--gufo-repo must be a GitHub HTTPS URL like https://github.com/owner/repo.git."
   valid_gufo_branch "$branch" || die "--gufo-branch must be a valid Git branch name (for example, main)."
   [[ -e $engine_root/.git ]] || die "No Gufo checkout at $engine_root. Run setup-linux.sh first."
@@ -340,7 +340,7 @@ assert_gufo_source() {
     fi
     die "The checkout at $engine_root points to '$remote', not $target_label. Choose a separate folder with --gufo-path; existing checkouts are not converted."
   fi
-  current_branch=$("$git" -C "$engine_root" symbolic-ref --quiet --short HEAD) && [[ $current_branch == "$branch" ]] ||
+  head_ref=$("$git" -C "$engine_root" symbolic-ref --quiet HEAD) && [[ $head_ref == "refs/heads/$branch" ]] ||
     die "Check out $branch in $engine_root before setup or update."
   changes=$("$git" -C "$engine_root" status --porcelain --untracked-files=all) && [[ -z $changes ]] ||
     die "The Gufo checkout has local changes or untracked files. Commit, stash or move them before setup/update."

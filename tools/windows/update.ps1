@@ -2,15 +2,15 @@
 [CmdletBinding()]
 param(
   [string]$GufoPath = "",
-  [string]$GufoRepo = "",
-  [string]$GufoBranch = "",
   [string]$Rocm = "",
   [string]$Vcpkg = "",
   [string]$Ninja = "",
   [string]$ExtensionDirs = "",
   [switch]$CheckOnly,
   [string]$PlanJson = "",
-  [ValidateRange(1, 64)][int]$Jobs = 4
+  [ValidateRange(1, 64)][int]$Jobs = 4,
+  [string]$GufoRepo = "",
+  [string]$GufoBranch = ""
 )
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\setup.ps1" -GufoPath $GufoPath -GufoRepo $GufoRepo -GufoBranch $GufoBranch -Rocm $Rocm -Vcpkg $Vcpkg -ExtensionDirs $ExtensionDirs -Jobs $Jobs -CheckOnly:$CheckOnly -PlanJson $PlanJson
@@ -33,7 +33,7 @@ function Invoke-WindowsUpdate {
   }
   Write-InstallerPhase "source"
   Write-Host "Updating Gufo ($branch) from $repository at $engineRoot..." -ForegroundColor Cyan
-  Invoke-SetupCommand $tools.Git @("-C", $engineRoot, "pull", "--ff-only", "--no-rebase", "--no-autostash", $repository, $branch)
+  Invoke-SetupCommand $tools.Git @("-C", $engineRoot, "pull", "--ff-only", "--no-rebase", "--no-autostash", $repository, "refs/heads/$branch")
   Assert-EngineStopped
   Write-InstallerPhase "dependencies"
   $tools.Vcpkg = Initialize-SetupVcpkg $tools.Git $tools.Vcpkg

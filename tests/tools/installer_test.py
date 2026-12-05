@@ -89,6 +89,32 @@ class InstallerTest(unittest.TestCase):
             self.assertEqual(load_options(root, windows=True).effective_branch, BRANCH)
             self.assertEqual({p.name for p in (root / "build").iterdir()}, {"windows-setup.json", "installer-options.json"})
 
+    def test_newer_native_setup_replaces_the_saved_engine_source(self):
+        for windows in (True, False):
+            with self.subTest(windows=windows), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                old = Options(str(root / "official"), jobs=8, gufo_repo=REPOSITORY, gufo_branch=BRANCH)
+                save_options(old, root)
+                preferences = root / "build/installer-options.json"
+                os.utime(preferences, (1000, 1000))
+
+                fork_repo = "https://github.com/alice/gufo.git"
+                fork_path = str(root / "fork")
+                state = root / "build" / ("windows-setup.json" if windows else "linux-setup.json")
+                state.write_text(json.dumps({"GufoPath": fork_path, "GufoRepo": fork_repo, "GufoBranch": "dev"}),
+                                 encoding="utf-8")
+                os.utime(state, (2000, 2000))
+
+                latest = load_options(root, windows=windows)
+                self.assertEqual(latest, Options(fork_path, jobs=8, gufo_repo=fork_repo, gufo_branch="dev"))
+                command = Installer(root, windows=windows).command("update", latest)
+                flags = ("-GufoPath", "-GufoRepo", "-GufoBranch") if windows else ("--gufo-path", "--gufo-repo", "--gufo-branch")
+                for flag, expected in zip(flags, (fork_path, fork_repo, "dev")):
+                    self.assertEqual(command[command.index(flag) + 1], expected)
+
+                save_options(old, root)
+                self.assertEqual(load_options(root, windows=windows), old)
+
     def test_plan_validation_and_description_support_custom_forks(self):
         fork_repo = "https://github.com/alice/gufo.git"
         options = Options(gufo_repo=fork_repo, gufo_branch="dev")
@@ -118,6 +144,7 @@ class InstallerTest(unittest.TestCase):
 
     def test_cli_repo_switch_resets_inherited_branch_unless_overridden(self):
         fork_a = "https://github.com/alice/gufo.git"
+        same_fork = "https://github.com/Alice/Gufo.git"
         fork_b = "https://github.com/bob/gufo.git"
         captured = []
 
@@ -127,13 +154,16 @@ class InstallerTest(unittest.TestCase):
 
         with patch("main.load_options", return_value=Options(gufo_repo=fork_a, gufo_branch="dev")), \
              patch("main.Installer.plan", fake_plan), patch("main.Installer.execute") as execute:
+            with patch.object(sys, "argv", ["main.py", "--plain", "--action", "install", "--check-only",
+                                            "--gufo-repo", f" {same_fork} "]):
+                self.assertEqual(main(), 0)
             with patch.object(sys, "argv", ["main.py", "--plain", "--action", "install", "--check-only", "--gufo-repo", fork_b]):
                 self.assertEqual(main(), 0)
             with patch.object(sys, "argv", ["main.py", "--plain", "--action", "install", "--check-only",
                                             "--gufo-repo", fork_b, "--gufo-branch", "next"]):
                 self.assertEqual(main(), 0)
             execute.assert_not_called()
-        self.assertEqual(captured, [(fork_b, "main"), (fork_b, "next")])
+        self.assertEqual(captured, [(same_fork, "dev"), (fork_b, "main"), (fork_b, "next")])
 
     def test_events_are_structured_and_malformed_lines_remain_logs(self):
         self.assertEqual(parse_event('GUFO_EVENT {"schema":1,"phase":"build"}')["phase"], "build")

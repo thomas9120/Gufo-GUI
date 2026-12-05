@@ -6,7 +6,7 @@ import os
 import subprocess
 import sys
 
-from core import BRANCH, REPOSITORY, Installer, Options, Runner, describe_plan, load_options, parse_event
+from core import BRANCH, REPOSITORY, Installer, Runner, describe_plan, github_repo_slug, load_options, parse_event
 
 
 def parser():
@@ -81,13 +81,13 @@ def main():
     args = parser().parse_args()
     installer = Installer()
     options = load_options()
-    previous_repo = options.effective_repo
+    previous_repo = github_repo_slug(options.effective_repo)
     for key in ("gufo_path", "gufo_repo", "gufo_branch", "rocm", "vcpkg", "jobs", "extension_dirs"):
         if getattr(args, key) is not None:
             setattr(options, key, getattr(args, key))
-    if args.gufo_repo is not None and args.gufo_branch is None and options.effective_repo != previous_repo:
-        options.gufo_branch = ""
     options.validate()
+    if args.gufo_repo is not None and args.gufo_branch is None and github_repo_slug(options.effective_repo) != previous_repo:
+        options.gufo_branch = ""
     if args.plain or args.check_only or not (sys.stdin.isatty() and sys.stdout.isatty()):
         return plain(installer, options, args)
     from tui import SetupApp

@@ -116,6 +116,11 @@ Invoke-SetupCommand $git @('init', '-b', $forkBranch, $engineRoot)
 Invoke-SetupCommand $git @('-C', $engineRoot, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '--allow-empty', '-m', 'initial')
 Invoke-SetupCommand $git @('-C', $engineRoot, 'remote', 'add', 'origin', $forkRepo)
 Assert-GufoSource $git
+$branch = 'feat/Custom-Arch'
+Reject { Assert-GufoSource $git } '*Check out feat/Custom-Arch*'
+$branch = $forkBranch
+Invoke-SetupCommand $git @('-C', $engineRoot, 'tag', $forkBranch)
+Assert-GufoSource $git
 Invoke-SetupCommand $git @('-C', $engineRoot, 'remote', 'set-url', 'origin', 'git@github.com:Alice/My_Gufo-Fork.git')
 Assert-GufoSource $git
 Invoke-SetupCommand $git @('-C', $engineRoot, 'remote', 'set-url', 'origin', $defaultRepository)
@@ -162,7 +167,7 @@ $plan = Get-Content -LiteralPath $PlanJson -Raw | ConvertFrom-Json
 Assert ($plan.repository -eq $forkRepo -and $plan.branch -eq 'dev') "Plan missed saved fork: $($plan.repository) ($($plan.branch))"
 $CheckOnly = $false
 Invoke-WindowsUpdate
-Assert (($events[0] -join '|') -eq "-C|$engineRoot|pull|--ff-only|--no-rebase|--no-autostash|$forkRepo|dev") "Updater pulled wrong fork/branch: $($events[0] -join '|')"
+Assert (($events[0] -join '|') -eq "-C|$engineRoot|pull|--ff-only|--no-rebase|--no-autostash|$forkRepo|refs/heads/dev") "Updater pulled wrong fork/branch: $($events[0] -join '|')"
 $state = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json
 Assert ($state.GufoRepo -eq $forkRepo -and $state.GufoBranch -eq 'dev') 'Saved state lost fork repo/branch'
 
@@ -188,6 +193,20 @@ New-Item -ItemType Directory -Path (Join-Path $engineRoot '.git') -Force | Out-N
 $calls.Clear()
 Initialize-GufoSource 'git.exe'
 Assert ($calls.Count -eq 0) 'Existing source was cloned over'
+''')
+
+    def test_setup_and_update_preserve_positional_tool_paths(self):
+        setup = quote(ROOT / "tools/windows/setup.ps1")
+        update = quote(ROOT / "tools/windows/update.ps1")
+        self.run_ps(f"$scripts = @({setup}, {update})\n" + r'''
+$path = Join-Path $root 'engine choice'
+$rocmPath = Join-Path $root 'ROCm choice'
+$vcpkgPath = Join-Path $root 'vcpkg choice'
+foreach ($script in $scripts) {
+  . $script $path $rocmPath $vcpkgPath -CheckOnly
+  Assert ($GufoPath -eq $path -and $Rocm -eq $rocmPath -and $Vcpkg -eq $vcpkgPath) "Legacy positional paths changed in $script"
+  Assert ($CheckOnly) "CheckOnly switch was lost in $script"
+}
 ''')
 
     def test_preview_no_changes_and_setup_orders_clone_before_manifest_and_build(self):
@@ -259,7 +278,7 @@ function Assert-GufoSource { }
 function Initialize-SetupVcpkg { return $vcpkgPath }
 function Invoke-SetupCommand($File, $Arguments) { $events.Add(@($Arguments)) }
 Invoke-WindowsUpdate
-Assert (($events[0] -join '|') -eq "-C|$engineRoot|pull|--ff-only|--no-rebase|--no-autostash|$repository|main") 'Updater pulled the wrong source'
+Assert (($events[0] -join '|') -eq "-C|$engineRoot|pull|--ff-only|--no-rebase|--no-autostash|$repository|refs/heads/main") 'Updater pulled the wrong source'
 Assert (($events[1] -join '|').Contains("-GufoPath|$engineRoot")) 'Updater rebuilt the wrong source'
 $events.Clear()
 function Invoke-SetupCommand { throw 'simulated pull failure' }

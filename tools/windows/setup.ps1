@@ -2,8 +2,6 @@
 [CmdletBinding()]
 param(
   [string]$GufoPath = "",
-  [string]$GufoRepo = "",
-  [string]$GufoBranch = "",
   [string]$Rocm = "",
   [string]$Vcpkg = "",
   [string]$ExtensionDirs = "",
@@ -11,7 +9,9 @@ param(
   [string]$PlanJson = "",
   [switch]$Yes,
   [switch]$NoLaunch,
-  [ValidateRange(1, 64)][int]$Jobs = 4
+  [ValidateRange(1, 64)][int]$Jobs = 4,
+  [string]$GufoRepo = "",
+  [string]$GufoBranch = ""
 )
 $ErrorActionPreference = "Stop"
 if ($env:GUFO_INSTALLER_EVENTS -eq "1") { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) }
@@ -431,8 +431,8 @@ function Assert-GufoSource([string]$Git) {
     $targetLabel = if (Test-OfficialGufoRepo $repository) { "official gufo-org/gufo ($repository)" } else { $repository }
     throw "The checkout at $engineRoot points to '$remote', not $targetLabel. Choose a separate folder with -GufoPath; existing checkouts are not converted."
   }
-  $currentBranch = & $Git -C $engineRoot symbolic-ref --quiet --short HEAD
-  if ($LASTEXITCODE -ne 0 -or $currentBranch -ne $branch) { throw "Check out $branch in $engineRoot before setup or update." }
+  $headRef = & $Git -C $engineRoot symbolic-ref --quiet HEAD
+  if ($LASTEXITCODE -ne 0 -or $headRef -cne "refs/heads/$branch") { throw "Check out $branch in $engineRoot before setup or update." }
   $changes = & $Git -C $engineRoot status --porcelain --untracked-files=all
   if ($LASTEXITCODE -ne 0 -or $changes) { throw "The Gufo checkout has local changes or untracked files. Commit, stash or move them before setup/update." }
 }
