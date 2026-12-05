@@ -9,19 +9,129 @@ param(
   [string]$PlanJson = "",
   [switch]$Yes,
   [switch]$NoLaunch,
-  [ValidateRange(1, 64)][int]$Jobs = 4
+  [ValidateRange(1, 64)][int]$Jobs = 4,
+  [string]$GufoRepo = "",
+  [string]$GufoBranch = ""
 )
 $ErrorActionPreference = "Stop"
 if ($env:GUFO_INSTALLER_EVENTS -eq "1") { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) }
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\.."))
 $stateFile = Join-Path $root "build\windows-setup.json"
-$repository = "https://github.com/gufo-org/gufo.git"
+$defaultRepository = "https://github.com/gufo-org/gufo.git"
+$defaultBranch = "main"
+$repository = $defaultRepository
+$branch = $defaultBranch
+$explicitGufoRepo = -not [string]::IsNullOrWhiteSpace($GufoRepo)
+$explicitGufoBranch = -not [string]::IsNullOrWhiteSpace($GufoBranch)
 if (-not $GufoPath -and (Test-Path -LiteralPath $stateFile)) {
   $GufoPath = (Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json).GufoPath
 }
 if (-not $GufoPath) { $GufoPath = Join-Path $root "gufo" }
 $engineRoot = [IO.Path]::GetFullPath((Join-Path $GufoPath "."))
 if ($engineRoot -eq $root) { throw "Gufo needs a separate folder from the GUI repository. Use -GufoPath or the default gufo subfolder." }
+
+function Get-GitHubRepoSlug([string]$Url) {
+  if (-not $Url) { return $null }
+  $trimmed = $Url.Trim()
+  if ($trimmed -match '^https://github\.com/([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)/([A-Za-z0-9._-]+)\.git$') {
+    if ($Matches[2] -notin @('.', '..')) {
+      return "$($Matches[1].ToLowerInvariant())/$($Matches[2].ToLowerInvariant())"
+    }
+  }
+  return $null
+}
+
+function Get-GitHubRemoteSlug([string]$Remote) {
+  if (-not $Remote) { return $null }
+  $trimmed = $Remote.Trim()
+  if ($trimmed -match '^(?:https://github\.com/|ssh://git@github\.com/|git@github\.com:)([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)/([A-Za-z0-9._-]+?)(?:\.git)?/?$') {
+    if ($Matches[2] -notin @('.', '..')) {
+      return "$($Matches[1].ToLowerInvariant())/$($Matches[2].ToLowerInvariant())"
+    }
+  }
+  return $null
+}
+
+function Test-GufoRepoUrl([string]$Url) {
+  [bool](Get-GitHubRepoSlug $Url)
+}
+
+function Assert-GufoRepoUrl([string]$Url) {
+  if (-not (Test-GufoRepoUrl $Url)) {
+    throw "-GufoRepo must be a GitHub HTTPS URL like https://github.com/owner/repo.git."
+  }
+}
+
+function Test-GufoBranchName([string]$Name) {
+  if ([string]::IsNullOrEmpty($Name)) { return $false }
+  $trimmed = $Name.Trim()
+  if ($trimmed -ne $Name -or -not $trimmed) { return $false }
+  foreach ($ch in $trimmed.ToCharArray()) {
+    $code = [int]$ch
+    if ($code -le 32 -or $code -eq 127) { return $false }
+  }
+  if ($trimmed -eq "@" -or $trimmed.StartsWith("-") -or $trimmed.StartsWith("/") -or $trimmed.StartsWith(".") -or
+      $trimmed.EndsWith("/") -or $trimmed.EndsWith(".") -or $trimmed.EndsWith(".lock")) {
+    return $false
+  }
+  foreach ($bad in @("..", "//", "/.", "@{", "~", "^", ":", "?", "*", "[", "\")) {
+    if ($trimmed.Contains($bad)) { return $false }
+  }
+  foreach ($part in ($trimmed -split "/")) {
+    if ($part.EndsWith(".lock")) { return $false }
+  }
+  return $true
+}
+
+function Assert-GufoBranchName([string]$Name) {
+  if (-not (Test-GufoBranchName $Name)) {
+    throw "-GufoBranch must be a valid Git branch name (for example, main)."
+  }
+}
+
+function Test-OfficialGufoRepo([string]$Url) {
+  (Get-GitHubRepoSlug $Url) -eq "gufo-org/gufo"
+}
+
+function Resolve-GufoSource {
+  $savedRepo = ""
+  $savedBranch = ""
+  if (Test-Path -LiteralPath $stateFile) {
+    try {
+      $saved = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json
+      if ($saved -and $saved.PSObject.Properties["GufoRepo"] -and $saved.GufoRepo) { $savedRepo = ([string]$saved.GufoRepo).Trim() }
+      if ($saved -and $saved.PSObject.Properties["GufoBranch"] -and $saved.GufoBranch) { $savedBranch = ([string]$saved.GufoBranch).Trim() }
+    } catch { }
+  }
+  if ($explicitGufoRepo) {
+    $trimmedRepo = $GufoRepo.Trim()
+    Assert-GufoRepoUrl $trimmedRepo
+    $script:repository = $trimmedRepo
+  } elseif ($script:repository -eq $defaultRepository -and $savedRepo -and (Test-GufoRepoUrl $savedRepo)) {
+    $script:repository = $savedRepo
+  } else {
+    Assert-GufoRepoUrl $script:repository
+  }
+  if ($explicitGufoBranch) {
+    $trimmedBranch = $GufoBranch.Trim()
+    Assert-GufoBranchName $trimmedBranch
+    $script:branch = $trimmedBranch
+  } elseif ($script:branch -eq $defaultBranch -and $savedBranch -and (Test-GufoBranchName $savedBranch) -and
+            (-not $explicitGufoRepo -or (Get-GitHubRepoSlug $script:repository) -eq (Get-GitHubRepoSlug $savedRepo))) {
+    $script:branch = $savedBranch
+  } else {
+    Assert-GufoBranchName $script:branch
+  }
+}
+
+if ($explicitGufoRepo) {
+  Assert-GufoRepoUrl $GufoRepo.Trim()
+  $repository = $GufoRepo.Trim()
+}
+if ($explicitGufoBranch) {
+  Assert-GufoBranchName $GufoBranch.Trim()
+  $branch = $GufoBranch.Trim()
+}
 $deps = Join-Path $env:LOCALAPPDATA "Gufo\dependencies"
 $rockVersion = "10.0.0"
 $rockHash = "1293927b06b3b8d4bd7e0265823fb998bc9e0d83c68f33dcfa5d32663b30ce38"
@@ -123,6 +233,8 @@ function Get-SetupTools {
     Rocm = ""
     Vcpkg = ""
     GufoPath = $engineRoot
+    GufoRepo = $repository
+    GufoBranch = $branch
   }
   if (-not (Test-WindowsSdk)) { $tools.VS = $null }
   if ($tools.Rust -and -not (Find-Program @((Join-Path (Split-Path $tools.Rust) "cargo.exe")) @("--version") "1.88")) { $tools.Rust = $null }
@@ -305,27 +417,34 @@ function Initialize-SetupVcpkg([string]$Git, [string]$Existing) {
 }
 
 function Assert-GufoSource([string]$Git) {
+  Assert-GufoRepoUrl $repository
+  Assert-GufoBranchName $branch
   if (-not (Test-Path -LiteralPath (Join-Path $engineRoot ".git"))) {
     throw "No Gufo checkout at $engineRoot. Run setup-windows.bat first."
   }
   $top = & $Git -C $engineRoot rev-parse --show-toplevel
   if ($LASTEXITCODE -ne 0 -or [IO.Path]::GetFullPath($top) -ne $engineRoot) { throw "GufoPath must be the root of its own Git checkout." }
   $remote = & $Git -C $engineRoot config --get remote.origin.url
-  if ($LASTEXITCODE -ne 0 -or $remote -notmatch '^(https://github\.com/gufo-org/gufo(?:\.git)?/?|git@github\.com:gufo-org/gufo(?:\.git)?)$') {
-    throw "The checkout at $engineRoot is not official gufo-org/gufo. Choose a separate folder with -GufoPath; existing forks are not converted."
+  $expectedSlug = Get-GitHubRepoSlug $repository
+  $actualSlug = Get-GitHubRemoteSlug $remote
+  if ($LASTEXITCODE -ne 0 -or -not $actualSlug -or $actualSlug -ne $expectedSlug) {
+    $targetLabel = if (Test-OfficialGufoRepo $repository) { "official gufo-org/gufo ($repository)" } else { $repository }
+    throw "The checkout at $engineRoot points to '$remote', not $targetLabel. Choose a separate folder with -GufoPath; existing checkouts are not converted."
   }
-  $branch = & $Git -C $engineRoot symbolic-ref --quiet --short HEAD
-  if ($LASTEXITCODE -ne 0 -or $branch -ne "main") { throw "Check out main in $engineRoot before setup or update." }
+  $headRef = & $Git -C $engineRoot symbolic-ref --quiet HEAD
+  if ($LASTEXITCODE -ne 0 -or $headRef -cne "refs/heads/$branch") { throw "Check out $branch in $engineRoot before setup or update." }
   $changes = & $Git -C $engineRoot status --porcelain --untracked-files=all
   if ($LASTEXITCODE -ne 0 -or $changes) { throw "The Gufo checkout has local changes or untracked files. Commit, stash or move them before setup/update." }
 }
 
 function Initialize-GufoSource([string]$Git) {
+  Assert-GufoRepoUrl $repository
+  Assert-GufoBranchName $branch
   if (-not (Test-Path -LiteralPath $engineRoot)) {
-    Invoke-SetupCommand $Git @("clone", "--branch", "main", "--single-branch", $repository, $engineRoot)
+    Invoke-SetupCommand $Git @("clone", "--branch", $branch, "--single-branch", $repository, $engineRoot)
   } elseif (-not (Test-Path -LiteralPath (Join-Path $engineRoot ".git")) -and
             -not (Get-ChildItem -LiteralPath $engineRoot -Force)) {
-    Invoke-SetupCommand $Git @("clone", "--branch", "main", "--single-branch", $repository, $engineRoot)
+    Invoke-SetupCommand $Git @("clone", "--branch", $branch, "--single-branch", $repository, $engineRoot)
   }
   Assert-GufoSource $Git
 }
@@ -361,6 +480,7 @@ function Write-SetupPlan($Tools, [object[]]$Missing, [string]$Path) {
     root = $root
     gufoPath = $engineRoot
     repository = $repository
+    branch = $branch
     jobs = $Jobs
     machine = [ordered]@{
       cpu = ([string]$cpu.Name).Trim()
@@ -417,13 +537,15 @@ function Update-InstalledExtensions([string]$Engine, $Tools) {
 
 function Invoke-WindowsSetup {
   Write-InstallerPhase "inspect"
+  Resolve-GufoSource
   Assert-SetupMachine
   Assert-EngineStopped
   $tools = Get-SetupTools
   $missing = @($packages.Keys | Where-Object { -not $tools.$_ })
   if ($tools.Git -and (Test-Path -LiteralPath (Join-Path $engineRoot ".git"))) { Assert-GufoSource $tools.Git }
   Write-Host "`nGufo setup plan" -ForegroundColor Cyan
-  Write-Host "  Official source: $repository (main) -> $engineRoot"
+  $sourceLabel = if (Test-OfficialGufoRepo $repository) { "Official source" } else { "Custom fork source" }
+  Write-Host "  ${sourceLabel}: $repository ($branch) -> $engineRoot"
   foreach ($name in $packages.Keys) {
     if ($tools.$name) { Write-Host "  Reuse $name`: $($tools.$name)" }
     else { Write-Host "  Install $name`: $($packages[$name] -join ' ')" }

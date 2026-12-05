@@ -16,12 +16,54 @@ import threading
 
 ROOT = Path(__file__).resolve().parents[2]
 REPOSITORY = "https://github.com/gufo-org/gufo.git"
+BRANCH = "main"
 GUI_REPOSITORY = "https://github.com/thomas9120/Gufo-GUI.git"
+GITHUB_REPO_PATTERN = re.compile(
+    r"^https://github\.com/([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)/([A-Za-z0-9._-]+)\.git$"
+)
 EVENT_PREFIX = "GUFO_EVENT "
 PHASES = {"inspect": "Inspect machine and tools", "tools": "Prepare build tools",
-          "source": "Prepare official Gufo source", "dependencies": "Prepare libraries and GPU runtime",
+          "source": "Prepare Gufo source", "dependencies": "Prepare libraries and GPU runtime",
           "build": "Compile engine", "verify": "Verify executable and GPU",
           "gui": "Prepare GUI environment", "complete": "Finish"}
+
+
+def github_repo_slug(repo):
+    match = GITHUB_REPO_PATTERN.fullmatch(repo.strip())
+    if match and match.group(2) not in (".", ".."):
+        return "/".join(match.groups()).lower()
+    return None
+
+
+def validate_repository(value):
+    if not isinstance(value, str):
+        raise ValueError("gufo_repo: enter a GitHub HTTPS URL like https://github.com/owner/repo.git.")
+    cleaned = value.strip()
+    if not cleaned:
+        return ""
+    if github_repo_slug(cleaned) is None:
+        raise ValueError("gufo_repo: enter a GitHub HTTPS URL like https://github.com/owner/repo.git.")
+    return cleaned
+
+
+def validate_branch(value):
+    if not isinstance(value, str):
+        raise ValueError("gufo_branch: enter a valid Git branch name (for example, main).")
+    cleaned = value.strip()
+    if not cleaned:
+        return ""
+    if (any(ord(c) <= 32 or ord(c) == 127 for c in cleaned)
+            or cleaned == "@"
+            or cleaned.startswith(("-", "/", "."))
+            or cleaned.endswith(("/", ".", ".lock"))
+            or any(bad in cleaned for bad in ("..", "//", "/.", "@{", "~", "^", ":", "?", "*", "[", "\\"))
+            or any(part.endswith(".lock") for part in cleaned.split("/"))):
+        raise ValueError("gufo_branch: enter a valid Git branch name (for example, main).")
+    return cleaned
+
+
+def is_official_repository(repo):
+    return github_repo_slug(repo or REPOSITORY) == "gufo-org/gufo"
 
 
 @dataclass
@@ -31,6 +73,16 @@ class Options:
     vcpkg: str = ""
     jobs: int = 4
     extension_dirs: list[str] = field(default_factory=list)
+    gufo_repo: str = ""
+    gufo_branch: str = ""
+
+    @property
+    def effective_repo(self):
+        return self.gufo_repo or REPOSITORY
+
+    @property
+    def effective_branch(self):
+        return self.gufo_branch or BRANCH
 
     def validate(self, root=ROOT):
         if type(self.jobs) is not int or not 1 <= self.jobs <= 64:
@@ -41,6 +93,8 @@ class Options:
                 raise ValueError(f"{name}: enter a single line path.")
         if self.gufo_path and Path(self.gufo_path).expanduser().resolve() == root.resolve():
             raise ValueError("Choose a separate folder for the Gufo engine.")
+        self.gufo_repo = validate_repository(self.gufo_repo)
+        self.gufo_branch = validate_branch(self.gufo_branch)
         if not isinstance(self.extension_dirs, list):
             raise ValueError("extension_dirs: expected a list of folder paths.")
         cleaned = []
@@ -58,17 +112,30 @@ def load_options(root=ROOT, windows=None):
     windows = os.name == "nt" if windows is None else windows
     options = Options()
     state = root / "build" / ("windows-setup.json" if windows else "linux-setup.json")
-    for path, keys in ((state, {"GufoPath": "gufo_path", "Rocm": "rocm", "Vcpkg": "vcpkg"}),
-                       (root / "build/installer-options.json", None)):
+    state_keys = {"GufoPath": "gufo_path", "GufoRepo": "gufo_repo", "GufoBranch": "gufo_branch",
+                  "Rocm": "rocm", "Vcpkg": "vcpkg"}
+    source_fields = ("gufo_path", "gufo_repo", "gufo_branch")
+    source_mtime = None
+    for path, keys in ((state, state_keys), (root / "build/installer-options.json", None)):
         try:
-            values = json.loads(path.read_text(encoding="utf-8-sig"))
+            with path.open(encoding="utf-8-sig") as file:
+                modified = os.fstat(file.fileno()).st_mtime_ns
+                values = json.load(file)
             if not isinstance(values, dict):
                 continue
-            candidate = Options(**asdict(options))
-            for source, target in (keys or {key: key for key in asdict(options)}).items():
-                if source in values:
-                    setattr(candidate, target, values[source])
-            options = candidate.validate(root)
+            current = asdict(options)
+            overrides = {target: values[source] for source, target in (keys or {key: key for key in current}).items()
+                         if source in values}
+            # Both entry points save the source. Keep the latest selection together.
+            use_source = any(key in overrides for key in source_fields) and (source_mtime is None or modified >= source_mtime)
+            if use_source:
+                overrides = dict.fromkeys(source_fields, "") | overrides
+            else:
+                for key in source_fields:
+                    overrides.pop(key, None)
+            options = Options(**(current | overrides)).validate(root)
+            if use_source:
+                source_mtime = modified
         except (OSError, ValueError, TypeError):
             continue
     return options
@@ -228,7 +295,9 @@ class Installer:
                        "-ExecutionPolicy", "Bypass", "-File", str(self.root / f"tools/windows/{script}.ps1")]
             if action == "launch":
                 return command
-            command += ["-Jobs", str(options.jobs)]
+            command += ["-Jobs", str(options.jobs),
+                        "-GufoRepo", options.effective_repo,
+                        "-GufoBranch", options.effective_branch]
             for key, value in (("GufoPath", options.gufo_path), ("Rocm", options.rocm), ("Vcpkg", options.vcpkg)):
                 if value:
                     command += [f"-{key}", str(Path(value).expanduser().resolve())]
@@ -242,7 +311,9 @@ class Installer:
             command = ["bash", str(self.root / f"tools/linux/{script}.sh")]
             if action == "launch":
                 return command
-            command += ["--jobs", str(options.jobs)]
+            command += ["--jobs", str(options.jobs),
+                        "--gufo-repo", options.effective_repo,
+                        "--gufo-branch", options.effective_branch]
             for key, value in (("gufo-path", options.gufo_path), ("rocm", options.rocm)):
                 if value:
                     command += [f"--{key}", str(Path(value).expanduser().resolve())]
@@ -261,7 +332,9 @@ class Installer:
             if code:
                 raise RuntimeError("Inspection cancelled." if code == 2 else "Inspection failed. Read the log output above.")
             plan = json.loads(path.read_text(encoding="utf-8-sig"))
-            if plan.get("schema") != 1 or plan.get("repository") != REPOSITORY:
+            if (plan.get("schema") != 1
+                    or plan.get("repository") != options.effective_repo
+                    or plan.get("branch", BRANCH) != options.effective_branch):
                 raise RuntimeError("Unsupported setup plan. Update Gufo-GUI before continuing.")
             return plan
 
@@ -305,7 +378,11 @@ class Installer:
 
 
 def describe_plan(plan, action):
-    lines = [f"{action.title()} official Gufo (main)", f"Source: {plan['repository']}",
+    repo = plan["repository"]
+    branch = plan.get("branch") or BRANCH
+    official = is_official_repository(repo)
+    label = "official Gufo" if official else "Gufo fork"
+    lines = [f"{action.title()} {label} ({branch})", f"Source: {repo} ({branch})",
              f"Engine folder: {plan['gufoPath']}", f"Parallel build jobs: {plan['jobs']}"]
     for package in plan.get("packages", []):
         detail = package.get("path") or package.get("version") or "system package"
@@ -320,8 +397,13 @@ def describe_plan(plan, action):
         lines.append(f"Install with {plan.get('packageManager')}: " + " ".join(plan["systemPackages"]))
     if any(package.get("wingetId") and package.get("action") == "install" for package in plan.get("packages", [])):
         lines.append("Continuing accepts WinGet source and package agreements for the listed installations.")
-    lines += ["", "Engine updates track upstream main; compatibility can change.",
-              "Install/repair reuse the existing source revision; Update fetches main.",
+    lines.append("")
+    if official:
+        lines.append(f"Engine updates track upstream {branch}; compatibility can change.")
+    else:
+        lines.append(f"Custom engine fork: review {repo} ({branch}) before continuing; setup runs its build scripts.")
+        lines.append(f"Engine updates track {branch} on this fork; compatibility with Gufo-GUI can change.")
+    lines += [f"Install/repair reuse the existing source revision; Update fetches {branch}.",
               "Builds run in the engine checkout. If a build fails after pulling, the source update is retained.",
               "Stop the engine before continuing. Models and saved presets are preserved."]
     if plan.get("requiresSudo"):

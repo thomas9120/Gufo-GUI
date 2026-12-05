@@ -7,7 +7,9 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/common.sh"
 setup_usage() {
   cat <<'EOF'
 Usage: setup-linux.sh [options]
-  --gufo-path PATH      Official Gufo checkout (default: ./gufo or the saved folder)
+  --gufo-path PATH      Separate Gufo checkout folder (default: ./gufo or the saved folder)
+  --gufo-repo URL       GitHub HTTPS engine repository URL (default: https://github.com/gufo-org/gufo.git)
+  --gufo-branch NAME    Engine Git branch to clone and update (default: main)
   --rocm PATH           ROCm installation prefix (default: detect /opt/rocm or /usr)
   --extension-dir PATH  Compiled-in extension source directory (repeatable)
   --jobs N              Parallel build jobs, 1-64 (default: 4)
@@ -19,11 +21,13 @@ EOF
 }
 
 parse_setup_args() {
-  gufo_path="" rocm="" jobs=4 check_only=0 assume_yes=0 no_launch=0 plan_json=""
+  gufo_path="" gufo_repo="" gufo_branch="" rocm="" jobs=4 check_only=0 assume_yes=0 no_launch=0 plan_json=""
   extension_dirs=()
   while (( $# )); do
     case $1 in
       --gufo-path) [[ $# -ge 2 ]] || die "$1 needs a value."; gufo_path=$2; shift ;;
+      --gufo-repo) [[ $# -ge 2 ]] || die "$1 needs a value."; gufo_repo=$2; shift ;;
+      --gufo-branch) [[ $# -ge 2 ]] || die "$1 needs a value."; gufo_branch=$2; shift ;;
       --rocm) [[ $# -ge 2 ]] || die "$1 needs a value."; rocm=$2; shift ;;
       --extension-dir) [[ $# -ge 2 ]] || die "$1 needs a value."; extension_dirs+=("$2"); shift ;;
       --jobs) [[ $# -ge 2 ]] || die "$1 needs a value."; jobs=$2; shift ;;
@@ -40,10 +44,11 @@ parse_setup_args() {
 }
 
 print_setup_plan() {
-  local tool
+  local tool source_label="Custom fork source"
+  if is_official_gufo_repo "$repository"; then source_label="Official source"; fi
   printf '\n'
   info "Gufo setup plan"
-  printf '  Official source: %s (main) -> %s\n' "$repository" "$engine_root"
+  printf '  %s: %s (%s) -> %s\n' "$source_label" "$repository" "$branch" "$engine_root"
   for tool in "Git:$git_bin" "CMake:$cmake_bin" "Ninja:$ninja_bin" "C++ compiler:$cxx_bin" "pkg-config:$pkg_config_bin" "Python:$python_bin"; do
     [[ -z ${tool#*:} ]] || printf '  Reuse %s: %s\n' "${tool%%:*}" "${tool#*:}"
   done
@@ -76,6 +81,7 @@ run_linux_setup() {
   parse_setup_args "$@"
   installer_phase inspect
   resolve_engine_root "$gufo_path"
+  resolve_gufo_source "$gufo_repo" "$gufo_branch"
   assert_setup_machine
   assert_engine_stopped
   detect_setup_tools "$rocm"

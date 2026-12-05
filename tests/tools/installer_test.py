@@ -14,8 +14,8 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/installer"))
-from core import (GUI_REPOSITORY, REPOSITORY, Installer, Options, Runner,
-                  load_options, operation_lock, parse_event, save_options)
+from core import (BRANCH, GUI_REPOSITORY, REPOSITORY, Installer, Options, Runner,
+                  describe_plan, load_options, operation_lock, parse_event, save_options)
 from main import main
 
 
@@ -33,9 +33,33 @@ class InstallerTest(unittest.TestCase):
             self.assertIn("plan & space.json", plan)
             self.assertNotIn("-Yes", plan)
         for options in (Options(jobs=0), Options(jobs=65), Options(gufo_path=str(ROOT)), Options(rocm="bad\npath"),
-                        Options(extension_dirs=["bad;path"]), Options(extension_dirs=["bad\npath"])):
+                        Options(extension_dirs=["bad;path"]), Options(extension_dirs=["bad\npath"]),
+                        Options(gufo_repo="https://github.com/owner/repo"),
+                        Options(gufo_repo="http://github.com/owner/repo.git"),
+                        Options(gufo_repo="git@github.com:owner/repo.git"),
+                        Options(gufo_repo="https://gitlab.com/owner/repo.git"),
+                        Options(gufo_repo="--upload-pack=bad"),
+                        Options(gufo_repo="https://github.com/owner/...git"),
+                        Options(gufo_repo="https://github.com/-bad/repo.git"),
+                        Options(gufo_branch="-bad"),
+                        Options(gufo_branch="bad branch"),
+                        Options(gufo_branch="bad..branch"),
+                        Options(gufo_branch="bad.lock"),
+                        Options(gufo_branch="feat/"),
+                        Options(gufo_branch="@")):
             with self.assertRaises(ValueError):
                 options.validate()
+        fork_repo = "https://github.com/alice/my_gufo-fork.git"
+        fork_options = Options(gufo_repo=fork_repo, gufo_branch="feat/new-arch")
+        for windows in (True, False):
+            cmd = Installer(windows=windows).command("install", fork_options)
+            repo_flag = "-GufoRepo" if windows else "--gufo-repo"
+            branch_flag = "-GufoBranch" if windows else "--gufo-branch"
+            self.assertEqual(cmd[cmd.index(repo_flag) + 1], fork_repo)
+            self.assertEqual(cmd[cmd.index(branch_flag) + 1], "feat/new-arch")
+        default_cmd = Installer(windows=True).command("update", Options())
+        self.assertEqual(default_cmd[default_cmd.index("-GufoRepo") + 1], REPOSITORY)
+        self.assertEqual(default_cmd[default_cmd.index("-GufoBranch") + 1], BRANCH)
         ext_options = Options(extension_dirs=[str(ROOT / "ext1"), str(ROOT / "ext 2")])
         win_cmd = Installer(windows=True).command("install", ext_options)
         self.assertIn("-ExtensionDirs", win_cmd)
@@ -48,12 +72,98 @@ class InstallerTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "build").mkdir()
-            (root / "build/windows-setup.json").write_text(json.dumps({"GufoPath": str(root / "official")}))
-            self.assertEqual(load_options(root, windows=True).gufo_path, str(root / "official"))
+            fork_repo = "https://github.com/alice/gufo.git"
+            (root / "build/windows-setup.json").write_text(json.dumps({
+                "GufoPath": str(root / "fork"),
+                "GufoRepo": fork_repo,
+                "GufoBranch": "dev",
+            }))
+            loaded = load_options(root, windows=True)
+            self.assertEqual(loaded.gufo_path, str(root / "fork"))
+            self.assertEqual(loaded.gufo_repo, fork_repo)
+            self.assertEqual(loaded.gufo_branch, "dev")
             options = Options(str(root / "custom"), jobs=8)
             save_options(options, root)
             self.assertEqual(load_options(root, windows=True), options)
+            self.assertEqual(load_options(root, windows=True).effective_repo, REPOSITORY)
+            self.assertEqual(load_options(root, windows=True).effective_branch, BRANCH)
             self.assertEqual({p.name for p in (root / "build").iterdir()}, {"windows-setup.json", "installer-options.json"})
+
+    def test_newer_native_setup_replaces_the_saved_engine_source(self):
+        for windows in (True, False):
+            with self.subTest(windows=windows), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                old = Options(str(root / "official"), jobs=8, gufo_repo=REPOSITORY, gufo_branch=BRANCH)
+                save_options(old, root)
+                preferences = root / "build/installer-options.json"
+                os.utime(preferences, (1000, 1000))
+
+                fork_repo = "https://github.com/alice/gufo.git"
+                fork_path = str(root / "fork")
+                state = root / "build" / ("windows-setup.json" if windows else "linux-setup.json")
+                state.write_text(json.dumps({"GufoPath": fork_path, "GufoRepo": fork_repo, "GufoBranch": "dev"}),
+                                 encoding="utf-8")
+                os.utime(state, (2000, 2000))
+
+                latest = load_options(root, windows=windows)
+                self.assertEqual(latest, Options(fork_path, jobs=8, gufo_repo=fork_repo, gufo_branch="dev"))
+                command = Installer(root, windows=windows).command("update", latest)
+                flags = ("-GufoPath", "-GufoRepo", "-GufoBranch") if windows else ("--gufo-path", "--gufo-repo", "--gufo-branch")
+                for flag, expected in zip(flags, (str(Path(fork_path).resolve()), fork_repo, "dev")):
+                    self.assertEqual(command[command.index(flag) + 1], expected)
+
+                save_options(old, root)
+                self.assertEqual(load_options(root, windows=windows), old)
+
+    def test_plan_validation_and_description_support_custom_forks(self):
+        fork_repo = "https://github.com/alice/gufo.git"
+        options = Options(gufo_repo=fork_repo, gufo_branch="dev")
+        installer = Installer(ROOT)
+
+        class FakeRunner:
+            def __init__(self, payload):
+                self.payload = payload
+
+            def run(self, command, cwd, on_line=lambda line: None, log=None):
+                flag = "-PlanJson" if installer.windows else "--plan-json"
+                Path(command[command.index(flag) + 1]).write_text(json.dumps(self.payload), encoding="utf-8")
+                return 0
+
+        valid_plan = dict(schema=1, repository=fork_repo, branch="dev", gufoPath="fork", jobs=4)
+        self.assertEqual(installer.plan("install", options, FakeRunner(valid_plan)), valid_plan)
+        summary = describe_plan(valid_plan, "install")
+        self.assertIn("Install Gufo fork (dev)", summary)
+        self.assertIn(f"Source: {fork_repo} (dev)", summary)
+        self.assertIn("Custom engine fork:", summary)
+        self.assertIn("Update fetches dev", summary)
+
+        for bad_plan in (dict(schema=1, repository=REPOSITORY, branch="dev", gufoPath="fork", jobs=4),
+                         dict(schema=1, repository=fork_repo, branch="main", gufoPath="fork", jobs=4)):
+            with self.assertRaisesRegex(RuntimeError, "Unsupported setup plan"):
+                installer.plan("install", options, FakeRunner(bad_plan))
+
+    def test_cli_repo_switch_resets_inherited_branch_unless_overridden(self):
+        fork_a = "https://github.com/alice/gufo.git"
+        same_fork = "https://github.com/Alice/Gufo.git"
+        fork_b = "https://github.com/bob/gufo.git"
+        captured = []
+
+        def fake_plan(self, action, options, runner, on_line):
+            captured.append((options.effective_repo, options.effective_branch))
+            return dict(schema=1, repository=options.effective_repo, branch=options.effective_branch, gufoPath="fork", jobs=4)
+
+        with patch("main.load_options", return_value=Options(gufo_repo=fork_a, gufo_branch="dev")), \
+             patch("main.Installer.plan", fake_plan), patch("main.Installer.execute") as execute:
+            with patch.object(sys, "argv", ["main.py", "--plain", "--action", "install", "--check-only",
+                                            "--gufo-repo", f" {same_fork} "]):
+                self.assertEqual(main(), 0)
+            with patch.object(sys, "argv", ["main.py", "--plain", "--action", "install", "--check-only", "--gufo-repo", fork_b]):
+                self.assertEqual(main(), 0)
+            with patch.object(sys, "argv", ["main.py", "--plain", "--action", "install", "--check-only",
+                                            "--gufo-repo", fork_b, "--gufo-branch", "next"]):
+                self.assertEqual(main(), 0)
+            execute.assert_not_called()
+        self.assertEqual(captured, [(same_fork, "dev"), (fork_b, "main"), (fork_b, "next")])
 
     def test_events_are_structured_and_malformed_lines_remain_logs(self):
         self.assertEqual(parse_event('GUFO_EVENT {"schema":1,"phase":"build"}')["phase"], "build")
@@ -240,10 +350,18 @@ class TuiTest(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(app.query_one("#activity-back", Button).disabled)
                 self.assertIn("build", app.completed_phases)
                 await pilot.press("escape", "f2")
+                app.query_one("#save", Button).active_effect_duration = 0
                 app.query_one("#jobs", Input).value = "0"
                 await pilot.click("#save")
                 self.assertEqual(app.view, "settings")
                 self.assertEqual(app.options.jobs, 4)
+                app.query_one("#jobs", Input).value = "4"
+                app.query_one("#gufo_repo", Input).value = "https://github.com/alice/gufo.git"
+                app.query_one("#gufo_branch", Input).value = "dev"
+                await pilot.click("#save")
+                self.assertEqual(app.view, "home")
+                self.assertEqual(app.options.gufo_repo, "https://github.com/alice/gufo.git")
+                self.assertEqual(app.options.gufo_branch, "dev")
 
     async def test_small_terminal_remains_navigable(self):
         app = SetupApp()

@@ -92,6 +92,96 @@ Invoke-SetupCommand $git @('-C', $engineRoot, 'checkout', '--detach')
 Reject { Assert-GufoSource $git } '*Check out main*'
 ''')
 
+    def test_custom_fork_repo_and_branch_validation_guard_clone_and_update(self):
+        self.run_ps(r'''
+$git = (Get-Command git.exe).Source
+$forkRepo = 'https://github.com/alice/my_gufo-fork.git'
+$forkBranch = 'feat/custom-arch'
+
+# Invalid repo URLs and branch names are rejected.
+foreach ($badRepo in @('https://github.com/alice/gufo', 'http://github.com/alice/gufo.git',
+                       'git@github.com:alice/gufo.git', 'https://gitlab.com/alice/gufo.git',
+                       '--upload-pack=evil', 'https://github.com/alice/...git')) {
+  Reject { Assert-GufoRepoUrl $badRepo } '*-GufoRepo must be a GitHub HTTPS URL*'
+}
+foreach ($badBranch in @('-bad', 'bad branch', 'bad..branch', 'feat.lock', 'feat/', '@')) {
+  Reject { Assert-GufoBranchName $badBranch } '*-GufoBranch must be a valid Git branch name*'
+}
+
+# Source guard accepts the configured fork (HTTPS or SSH) on its configured branch,
+# and rejects mismatched checkouts (including official gufo-org/gufo) without converting them.
+$repository = $forkRepo
+$branch = $forkBranch
+Invoke-SetupCommand $git @('init', '-b', $forkBranch, $engineRoot)
+Invoke-SetupCommand $git @('-C', $engineRoot, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '--allow-empty', '-m', 'initial')
+Invoke-SetupCommand $git @('-C', $engineRoot, 'remote', 'add', 'origin', $forkRepo)
+Assert-GufoSource $git
+$branch = 'feat/Custom-Arch'
+Reject { Assert-GufoSource $git } '*Check out feat/Custom-Arch*'
+$branch = $forkBranch
+Invoke-SetupCommand $git @('-C', $engineRoot, 'tag', $forkBranch)
+Assert-GufoSource $git
+Invoke-SetupCommand $git @('-C', $engineRoot, 'remote', 'set-url', 'origin', 'git@github.com:Alice/My_Gufo-Fork.git')
+Assert-GufoSource $git
+Invoke-SetupCommand $git @('-C', $engineRoot, 'remote', 'set-url', 'origin', $defaultRepository)
+Reject { Assert-GufoSource $git } "*not $forkRepo*Choose a separate folder*"
+Invoke-SetupCommand $git @('-C', $engineRoot, 'remote', 'set-url', 'origin', $forkRepo)
+Invoke-SetupCommand $git @('-C', $engineRoot, 'checkout', '-b', 'main')
+Reject { Assert-GufoSource $git } "*Check out $forkBranch*"
+
+# Clone uses the configured fork and branch.
+$engineRoot = Join-Path $root 'fresh fork'
+$calls = [Collections.Generic.List[object]]::new()
+function Invoke-SetupCommand($File, $Arguments) { $calls.Add(@($Arguments)) }
+function Assert-GufoSource { }
+Initialize-GufoSource 'git.exe'
+Assert (($calls[0] -join '|') -eq "clone|--branch|$forkBranch|--single-branch|$forkRepo|$engineRoot") "Wrong fork clone: $($calls[0] -join '|')"
+''')
+
+    def test_saved_fork_repo_and_branch_are_reused_by_update_and_reset_on_repo_switch(self):
+        self.run_ps(f". {quote(ROOT / 'tools/windows/update.ps1')}\n" + r'''
+$root = Split-Path -Parent $PSCommandPath
+$engineRoot = Join-Path $root 'fork & engine'
+$stateFile = Join-Path $root 'build/windows-setup.json'
+$forkRepo = 'https://github.com/alice/gufo.git'
+$otherRepo = 'https://github.com/bob/gufo.git'
+$vcpkgPath = Join-Path $root 'vcpkg'
+New-Item -ItemType Directory -Path (Split-Path $stateFile), $vcpkgPath -Force | Out-Null
+Set-Content -LiteralPath (Join-Path $vcpkgPath 'vcpkg.exe') -Value 'fixture'
+Save-SetupTools ([pscustomobject]@{GufoPath=$engineRoot; GufoRepo=$forkRepo; GufoBranch='dev'})
+$events = [Collections.Generic.List[object]]::new()
+function Get-SetupTools {
+  [pscustomobject]@{Git='C:\tools\git.exe'; VS='C:\vs'; CMake='C:\tools\cmake.exe';
+    Ninja='C:\tools\ninja.exe'; Python='C:\python\python.exe'; Rust='C:\cargo\rustc.exe';
+    Xrt='C:\xrt'; Rocm='C:\rock'; Vcpkg=$vcpkgPath; GufoPath=$engineRoot; GufoRepo=$repository; GufoBranch=$branch}
+}
+function Assert-EngineStopped { }
+function Assert-GufoSource { }
+function Initialize-SetupVcpkg { return $vcpkgPath }
+function Invoke-SetupCommand($File, $Arguments) { $events.Add(@($Arguments)) }
+function Get-CimInstance { [pscustomobject]@{Name='Test'; Caption='Test'; BuildNumber=22000; TotalVisibleMemorySize=1GB} }
+$PlanJson = Join-Path $root 'plan.json'
+$CheckOnly = $true
+Invoke-WindowsUpdate
+$plan = Get-Content -LiteralPath $PlanJson -Raw | ConvertFrom-Json
+Assert ($plan.repository -eq $forkRepo -and $plan.branch -eq 'dev') "Plan missed saved fork: $($plan.repository) ($($plan.branch))"
+$CheckOnly = $false
+Invoke-WindowsUpdate
+Assert (($events[0] -join '|') -eq "-C|$engineRoot|pull|--ff-only|--no-rebase|--no-autostash|$forkRepo|refs/heads/dev") "Updater pulled wrong fork/branch: $($events[0] -join '|')"
+$state = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json
+Assert ($state.GufoRepo -eq $forkRepo -and $state.GufoBranch -eq 'dev') 'Saved state lost fork repo/branch'
+
+# Switching to a different explicit repo without -GufoBranch defaults branch back to main.
+$GufoRepo = $otherRepo
+$explicitGufoRepo = $true
+$GufoBranch = ''
+$explicitGufoBranch = $false
+$repository = $defaultRepository
+$branch = $defaultBranch
+Resolve-GufoSource
+Assert ($repository -eq $otherRepo -and $branch -eq 'main') "Expected main after repo switch, got $repository ($branch)"
+''')
+
     def test_clone_uses_official_main_and_preserves_existing_folders(self):
         self.run_ps(r'''
 $calls = [Collections.Generic.List[object]]::new()
@@ -103,6 +193,20 @@ New-Item -ItemType Directory -Path (Join-Path $engineRoot '.git') -Force | Out-N
 $calls.Clear()
 Initialize-GufoSource 'git.exe'
 Assert ($calls.Count -eq 0) 'Existing source was cloned over'
+''')
+
+    def test_setup_and_update_preserve_positional_tool_paths(self):
+        setup = quote(ROOT / "tools/windows/setup.ps1")
+        update = quote(ROOT / "tools/windows/update.ps1")
+        self.run_ps(f"$scripts = @({setup}, {update})\n" + r'''
+$path = Join-Path $root 'engine choice'
+$rocmPath = Join-Path $root 'ROCm choice'
+$vcpkgPath = Join-Path $root 'vcpkg choice'
+foreach ($script in $scripts) {
+  . $script $path $rocmPath $vcpkgPath -CheckOnly
+  Assert ($GufoPath -eq $path -and $Rocm -eq $rocmPath -and $Vcpkg -eq $vcpkgPath) "Legacy positional paths changed in $script"
+  Assert ($CheckOnly) "CheckOnly switch was lost in $script"
+}
 ''')
 
     def test_preview_no_changes_and_setup_orders_clone_before_manifest_and_build(self):
@@ -174,7 +278,7 @@ function Assert-GufoSource { }
 function Initialize-SetupVcpkg { return $vcpkgPath }
 function Invoke-SetupCommand($File, $Arguments) { $events.Add(@($Arguments)) }
 Invoke-WindowsUpdate
-Assert (($events[0] -join '|') -eq "-C|$engineRoot|pull|--ff-only|--no-rebase|--no-autostash|$repository|main") 'Updater pulled the wrong source'
+Assert (($events[0] -join '|') -eq "-C|$engineRoot|pull|--ff-only|--no-rebase|--no-autostash|$repository|refs/heads/main") 'Updater pulled the wrong source'
 Assert (($events[1] -join '|').Contains("-GufoPath|$engineRoot")) 'Updater rebuilt the wrong source'
 $events.Clear()
 function Invoke-SetupCommand { throw 'simulated pull failure' }

@@ -3,7 +3,10 @@
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
 state_file="$root/build/linux-setup.json"
-repository="https://github.com/gufo-org/gufo.git"
+default_repository="https://github.com/gufo-org/gufo.git"
+default_branch="main"
+repository="$default_repository"
+branch="$default_branch"
 preset="release"
 stop_label="Setup"
 rocm_cmake_packages=(hip hipblas hipblaslt rocblas)
@@ -27,13 +30,13 @@ write_setup_plan() {
   # No Python dependency on a first-time plain setup unless JSON is requested.
   [[ -n ${plan_json:-} ]] || return 0
   [[ -n $python_bin ]] || die "Python 3.10+ is required to export a JSON plan."
-  GUFO_SETUP_XRT_DIR="${xrt_dir:-}" "$python_bin" -I - "$plan_json" "$root" "$engine_root" "$repository" "$jobs" "$rocm_path" \
+  GUFO_SETUP_XRT_DIR="${xrt_dir:-}" "$python_bin" -I - "$plan_json" "$root" "$engine_root" "$repository" "$branch" "$jobs" "$rocm_path" \
     "$git_bin" "$cmake_bin" "$ninja_bin" "$cxx_bin" "$pkg_config_bin" "$python_bin" \
     "$(join_list "${missing_system[@]}")" "${package_manager[0]:-}" "${system_packages[*]}" <<'EOF' || die "Cannot write setup plan."
 import json, os, pathlib, sys
-path, root, engine, repository, jobs, rocm, *rest = sys.argv[1:]
+path, root, engine, repository, branch, jobs, rocm, *rest = sys.argv[1:]
 tools, missing, manager, packages = rest[:6], rest[6], rest[7], rest[8]
-plan = dict(schema=1, root=root, gufoPath=engine, repository=repository, jobs=int(jobs),
+plan = dict(schema=1, root=root, gufoPath=engine, repository=repository, branch=branch, jobs=int(jobs),
             packages=[dict(name=name, path=value, action="reuse" if value else "install")
                       for name, value in zip(("Git", "CMake", "Ninja", "C++ compiler", "pkg-config", "Python"), tools)],
             missing=missing.split(", ") if missing else [],
@@ -63,6 +66,79 @@ setup_command() {
   "$@" || die "$1 failed (exit $?). See the output above."
 }
 
+github_repo_slug() {
+  local url=$1 owner repo
+  local re='^https://github\.com/([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)/([A-Za-z0-9._-]+)\.git$'
+  if [[ $url =~ $re ]]; then
+    owner=${BASH_REMATCH[1]}
+    repo=${BASH_REMATCH[3]}
+    if [[ $repo != . && $repo != .. ]]; then
+      printf '%s/%s\n' "${owner,,}" "${repo,,}"
+      return 0
+    fi
+  fi
+  return 1
+}
+
+github_remote_slug() {
+  local remote=$1 trimmed owner repo
+  local re='^(https://github\.com/|ssh://git@github\.com/|git@github\.com:)([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)/([A-Za-z0-9._-]+)$'
+  trimmed=${remote%/}
+  trimmed=${trimmed%.git}
+  if [[ $trimmed =~ $re ]]; then
+    owner=${BASH_REMATCH[2]}
+    repo=${BASH_REMATCH[4]}
+    if [[ $repo != . && $repo != .. ]]; then
+      printf '%s/%s\n' "${owner,,}" "${repo,,}"
+      return 0
+    fi
+  fi
+  return 1
+}
+
+is_official_gufo_repo() {
+  local slug
+  slug=$(github_repo_slug "$1") && [[ $slug == "gufo-org/gufo" ]]
+}
+
+valid_gufo_branch() {
+  local name=$1 part
+  case $name in
+    ""|"@"|[-/.]*|*[/.]|*.lock|*..*|*//*|*/.*|*"@{"*|*[[:cntrl:][:space:]]*|*[\~\^\:\?\*\[]*|*\\*)
+      return 1 ;;
+  esac
+  local IFS=/
+  for part in $name; do
+    [[ $part != *.lock ]] || return 1
+  done
+  return 0
+}
+
+resolve_gufo_source() {
+  local selected_repo=${1:-} selected_branch=${2:-} saved_repo saved_branch saved_slug current_slug
+  saved_repo=$(saved_value GufoRepo)
+  saved_branch=$(saved_value GufoBranch)
+  if [[ -n $selected_repo ]]; then
+    github_repo_slug "$selected_repo" >/dev/null || die "--gufo-repo must be a GitHub HTTPS URL like https://github.com/owner/repo.git."
+    repository=$selected_repo
+  elif [[ $repository == "$default_repository" && -n $saved_repo ]] && github_repo_slug "$saved_repo" >/dev/null; then
+    repository=$saved_repo
+  else
+    github_repo_slug "$repository" >/dev/null || die "--gufo-repo must be a GitHub HTTPS URL like https://github.com/owner/repo.git."
+  fi
+  current_slug=$(github_repo_slug "$repository")
+  saved_slug=$(github_repo_slug "$saved_repo" 2>/dev/null || true)
+  if [[ -n $selected_branch ]]; then
+    valid_gufo_branch "$selected_branch" || die "--gufo-branch must be a valid Git branch name (for example, main)."
+    branch=$selected_branch
+  elif [[ $branch == "$default_branch" && -n $saved_branch ]] && valid_gufo_branch "$saved_branch" &&
+       { [[ -z $selected_repo ]] || [[ $current_slug == "$saved_slug" ]]; }; then
+    branch=$saved_branch
+  else
+    valid_gufo_branch "$branch" || die "--gufo-branch must be a valid Git branch name (for example, main)."
+  fi
+}
+
 resolve_engine_root() {
   local selected=$1
   [[ -n $selected ]] || selected=$(saved_value GufoPath)
@@ -87,8 +163,8 @@ EOF
 
 save_setup_state() {
   mkdir -p -- "$(dirname -- "$state_file")" || die "Cannot create $(dirname -- "$state_file")."
-  "${python_bin:-python3}" -I - "$state_file" GufoPath "$engine_root" Git "$git_bin" CMake "$cmake_bin" \
-    Ninja "$ninja_bin" Python "$python_bin" Rocm "$rocm_path" Xrt "${xrt_dir:-}" <<'EOF' || die "Cannot write $state_file."
+  "${python_bin:-python3}" -I - "$state_file" GufoPath "$engine_root" GufoRepo "$repository" GufoBranch "$branch" \
+    Git "$git_bin" CMake "$cmake_bin" Ninja "$ninja_bin" Python "$python_bin" Rocm "$rocm_path" Xrt "${xrt_dir:-}" <<'EOF' || die "Cannot write $state_file."
 import json, os, sys
 path, pairs = sys.argv[1], sys.argv[2:]
 with open(path + ".tmp", "w", encoding="utf-8") as file:
@@ -248,23 +324,34 @@ assert_engine_stopped() {
 }
 
 assert_gufo_source() {
-  local git=$1 top remote branch changes
-  local official='^(https://github\.com/gufo-org/gufo(\.git)?/?|git@github\.com:gufo-org/gufo(\.git)?)$'
+  local git=$1 top remote head_ref changes expected_slug actual_slug target_label
+  expected_slug=$(github_repo_slug "$repository") || die "--gufo-repo must be a GitHub HTTPS URL like https://github.com/owner/repo.git."
+  valid_gufo_branch "$branch" || die "--gufo-branch must be a valid Git branch name (for example, main)."
   [[ -e $engine_root/.git ]] || die "No Gufo checkout at $engine_root. Run setup-linux.sh first."
   top=$("$git" -C "$engine_root" rev-parse --show-toplevel) && [[ $(realpath -- "$top") == "$engine_root" ]] ||
     die "GufoPath must be the root of its own Git checkout."
-  remote=$("$git" -C "$engine_root" config --get remote.origin.url) && [[ $remote =~ $official ]] ||
-    die "The checkout at $engine_root is not official gufo-org/gufo. Choose a separate folder with --gufo-path; existing forks are not converted."
-  branch=$("$git" -C "$engine_root" symbolic-ref --quiet --short HEAD) && [[ $branch == main ]] ||
-    die "Check out main in $engine_root before setup or update."
+  remote=$("$git" -C "$engine_root" config --get remote.origin.url) || remote=""
+  actual_slug=$(github_remote_slug "$remote") || actual_slug=""
+  if [[ -z $actual_slug || $actual_slug != "$expected_slug" ]]; then
+    if is_official_gufo_repo "$repository"; then
+      target_label="official gufo-org/gufo ($repository)"
+    else
+      target_label="$repository"
+    fi
+    die "The checkout at $engine_root points to '$remote', not $target_label. Choose a separate folder with --gufo-path; existing checkouts are not converted."
+  fi
+  head_ref=$("$git" -C "$engine_root" symbolic-ref --quiet HEAD) && [[ $head_ref == "refs/heads/$branch" ]] ||
+    die "Check out $branch in $engine_root before setup or update."
   changes=$("$git" -C "$engine_root" status --porcelain --untracked-files=all) && [[ -z $changes ]] ||
     die "The Gufo checkout has local changes or untracked files. Commit, stash or move them before setup/update."
 }
 
 initialize_gufo_source() {
   local git=$1
+  github_repo_slug "$repository" >/dev/null || die "--gufo-repo must be a GitHub HTTPS URL like https://github.com/owner/repo.git."
+  valid_gufo_branch "$branch" || die "--gufo-branch must be a valid Git branch name (for example, main)."
   if [[ ! -e $engine_root ]] || [[ -d $engine_root && ! -e $engine_root/.git && -z $(ls -A -- "$engine_root") ]]; then
-    setup_command "$git" clone --branch main --single-branch "$repository" "$engine_root"
+    setup_command "$git" clone --branch "$branch" --single-branch "$repository" "$engine_root"
   fi
   assert_gufo_source "$git"
 }

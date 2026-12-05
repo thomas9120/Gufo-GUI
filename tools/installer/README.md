@@ -28,11 +28,14 @@ The green, amber, and cream theme follows the older installer.
 ## Actions
 
 - **Install:** inspect hardware/tools, review missing packages and paths, clone
-  official `gufo-org/gufo` main if absent, build, verify GPU startup, prepare GUI.
-- **Update engine:** validate the official clean main checkout and prerequisites,
-  review, fast-forward main, rebuild, verify, and run `gufo extension update`
-  when installed extension modules are present. Forks and dirty checkouts stop
-  the operation; they are never converted or reset.
+  the configured GitHub engine repo and branch (default: official
+  `gufo-org/gufo`, `main`) if absent, build, verify GPU startup, prepare GUI.
+- **Update engine:** validate the clean checkout matching the configured
+  repository/branch and prerequisites, review, fast-forward the branch, rebuild,
+  verify, and run `gufo extension update` when installed extension modules are
+  present. Mismatched remotes, other branches, and dirty checkouts stop the
+  operation; existing checkouts are never converted or reset. Choose a separate
+  engine folder when switching between official Gufo and a fork.
 - **Repair:** rerun setup against the existing revision, reusing downloads and
   build outputs. Missing GUI environments are recreated. It does not pull source
   or delete models/presets; it does not clean local changes automatically.
@@ -41,10 +44,11 @@ The green, amber, and cream theme follows the older installer.
   GUI origin is required. After review, the TUI closes and external Git performs
   a fast-forward update. Run Setup again to load updated dependencies and code.
   Source archives and development branches must be updated manually.
-- **Settings / logs:** customize engine, tool, and optional compiled-in
-  extension source paths (`--extension-dir` / `-DGUFO_EXTENSION_DIRS`) and build
-  jobs; read the tail of the most recent installer log. Full logs live in
-  `build/installer-logs`.
+- **Settings / logs:** customize the engine folder, GitHub repository URL
+  (`--gufo-repo https://github.com/owner/repo.git`), branch (`--gufo-branch`),
+  tool paths, optional compiled-in extension source paths (`--extension-dir` /
+  `-DGUFO_EXTENSION_DIRS`), and build jobs; read the tail of the most recent
+  installer log. Full logs live in `build/installer-logs`.
 
 Linux authenticates sudo in the terminal before package installation, then uses
 `sudo -n` in the worker so a hidden password prompt cannot hang the TUI. If sudo
@@ -64,12 +68,14 @@ Plain mode uses only the Python standard library and existing OS scripts:
 ```powershell
 .\Gufo-Setup.cmd --plain --action install --check-only
 .\Gufo-Setup.cmd --plain --action install --yes --gufo-path "D:\AI\gufo" --jobs 8
+.\Gufo-Setup.cmd --plain --action install --yes --gufo-path "D:\AI\gufo-fork" --gufo-repo "https://github.com/owner/gufo.git" --gufo-branch "dev"
 .\Gufo-Setup.cmd --plain --action update
 ```
 
 ```sh
 bash gufo-setup.sh --plain --action install --check-only
 bash gufo-setup.sh --plain --action install --yes --gufo-path "$HOME/AI/gufo" --jobs 8
+bash gufo-setup.sh --plain --action install --yes --gufo-path "$HOME/AI/gufo-fork" --gufo-repo "https://github.com/owner/gufo.git" --gufo-branch "dev"
 bash gufo-setup.sh --plain --action update
 ```
 

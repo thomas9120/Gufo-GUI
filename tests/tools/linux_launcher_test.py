@@ -30,6 +30,7 @@ python3 - "$root/plan & space.json" <<'PY'
 import json, sys
 plan = json.load(open(sys.argv[1]))
 assert plan['repository'] == 'https://github.com/gufo-org/gufo.git'
+assert plan['branch'] == 'main'
 assert plan['schema'] == 1 and plan['requiresSudo'] is False
 assert plan['packages'][0]['action'] == 'reuse'
 PY
@@ -98,6 +99,86 @@ git -C "$engine_root" checkout -q --detach
 reject '*Check out main*' assert_gufo_source git
 ''')
 
+    def test_custom_fork_repo_and_branch_validation_guard_clone_and_update(self):
+        self.run_bash(r'''
+fork_repo='https://github.com/alice/my_gufo-fork.git'
+fork_branch='feat/custom-arch'
+
+for bad_repo in \
+  'https://github.com/alice/gufo' \
+  'http://github.com/alice/gufo.git' \
+  'git@github.com:alice/gufo.git' \
+  'https://gitlab.com/alice/gufo.git' \
+  '--upload-pack=evil' \
+  'https://github.com/alice/...git'; do
+  reject '*--gufo-repo must be a GitHub HTTPS URL*' resolve_gufo_source "$bad_repo" ''
+done
+for bad_branch in '-bad' 'bad branch' 'bad..branch' 'feat.lock' 'feat/' '@'; do
+  reject '*--gufo-branch must be a valid Git branch name*' resolve_gufo_source '' "$bad_branch"
+done
+
+commit() { git -C "$engine_root" -c user.name=Test -c user.email=test@example.com commit -q "$@"; }
+repository=$fork_repo
+branch=$fork_branch
+git init -q -b "$fork_branch" "$engine_root"
+commit --allow-empty -m initial
+git -C "$engine_root" remote add origin "$fork_repo"
+git -C "$engine_root" tag "$fork_branch"
+assert_gufo_source git
+git -C "$engine_root" remote set-url origin 'git@github.com:Alice/My_Gufo-Fork.git'
+assert_gufo_source git
+git -C "$engine_root" remote set-url origin "$default_repository"
+reject "*not $fork_repo*Choose a separate folder*" assert_gufo_source git
+git -C "$engine_root" remote set-url origin "$fork_repo"
+git -C "$engine_root" checkout -q -b main
+reject "*Check out $fork_branch*" assert_gufo_source git
+
+engine_root="$root/fresh fork"
+calls=()
+setup_command() { calls+=("$*"); }
+assert_gufo_source() { :; }
+initialize_gufo_source git
+[[ ${calls[0]} == "git clone --branch $fork_branch --single-branch $fork_repo $engine_root" ]] || fail "Wrong fork clone: ${calls[0]}"
+''')
+        self.run_bash(r'''
+fork_repo='https://github.com/alice/gufo.git'
+other_repo='https://github.com/bob/gufo.git'
+python_bin=$(command -v python3)
+git_bin=/tools/git cmake_bin=/tools/cmake ninja_bin=/tools/ninja rocm_path=/opt/rocm xrt_dir=/test/xrt
+repository=$fork_repo
+branch=dev
+save_setup_state
+repository=$default_repository
+branch=$default_branch
+events=()
+resolve_engine_root() { :; }
+detect_setup_tools() {
+  git_bin=/tools/git cmake_bin=/tools/cmake ninja_bin=/tools/ninja python_bin=$(command -v python3)
+  rocm_path=/opt/rocm missing_system=()
+}
+assert_engine_stopped() { :; }
+assert_gufo_source() { :; }
+build_gufo() { events+=("build $engine_root"); }
+setup_command() { events+=("$*"); }
+run_linux_update --check-only --plan-json "$root/fork-plan.json" >/dev/null
+python3 - "$root/fork-plan.json" "$fork_repo" <<'PY'
+import json, sys
+plan = json.load(open(sys.argv[1]))
+assert plan['repository'] == sys.argv[2] and plan['branch'] == 'dev', plan
+PY
+repository=$default_repository
+branch=$default_branch
+run_linux_update >/dev/null
+[[ ${events[0]} == "/tools/git -C $engine_root pull --ff-only --no-rebase --no-autostash $fork_repo refs/heads/dev" ]] ||
+  fail "Updater pulled wrong fork/branch: ${events[0]}"
+[[ $(saved_value GufoRepo) == "$fork_repo" && $(saved_value GufoBranch) == dev ]] || fail 'Fork repo/branch not saved'
+
+repository=$default_repository
+branch=$default_branch
+resolve_gufo_source "$other_repo" ''
+[[ $repository == "$other_repo" && $branch == main ]] || fail "Expected main after repo switch, got $repository ($branch)"
+''', script="update.sh")
+
     def test_clone_uses_official_main_and_preserves_existing_folders(self):
         self.run_bash(r'''
 calls=()
@@ -159,7 +240,7 @@ assert_gufo_source() { :; }
 build_gufo() { events+=("build $engine_root"); }
 setup_command() { events+=("$*"); }
 run_linux_update >/dev/null
-[[ ${events[0]} == "/tools/git -C $engine_root pull --ff-only --no-rebase --no-autostash $repository main" ]] ||
+[[ ${events[0]} == "/tools/git -C $engine_root pull --ff-only --no-rebase --no-autostash $repository refs/heads/main" ]] ||
   fail "Updater pulled the wrong source: ${events[0]}"
 [[ ${events[1]} == "build $engine_root" ]] || fail 'Updater rebuilt the wrong source'
 setup_command() { die 'simulated pull failure'; }

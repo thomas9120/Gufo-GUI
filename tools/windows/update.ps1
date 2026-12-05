@@ -1,4 +1,4 @@
-# Fast-forward official Gufo main and rebuild; the standalone GUI stays separate.
+# Fast-forward the configured Gufo engine branch and rebuild; the standalone GUI stays separate.
 [CmdletBinding()]
 param(
   [string]$GufoPath = "",
@@ -8,13 +8,16 @@ param(
   [string]$ExtensionDirs = "",
   [switch]$CheckOnly,
   [string]$PlanJson = "",
-  [ValidateRange(1, 64)][int]$Jobs = 4
+  [ValidateRange(1, 64)][int]$Jobs = 4,
+  [string]$GufoRepo = "",
+  [string]$GufoBranch = ""
 )
 $ErrorActionPreference = "Stop"
-. "$PSScriptRoot\setup.ps1" -GufoPath $GufoPath -Rocm $Rocm -Vcpkg $Vcpkg -ExtensionDirs $ExtensionDirs -Jobs $Jobs -CheckOnly:$CheckOnly -PlanJson $PlanJson
+. "$PSScriptRoot\setup.ps1" -GufoPath $GufoPath -GufoRepo $GufoRepo -GufoBranch $GufoBranch -Rocm $Rocm -Vcpkg $Vcpkg -ExtensionDirs $ExtensionDirs -Jobs $Jobs -CheckOnly:$CheckOnly -PlanJson $PlanJson
 
 function Invoke-WindowsUpdate {
   Write-InstallerPhase "inspect"
+  Resolve-GufoSource
   $tools = Get-SetupTools
   if ($Ninja) { $tools.Ninja = (Get-Command $Ninja -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source }
   $missing = @(@("Git", "VS", "CMake", "Ninja", "Python", "Rust", "Xrt", "Rocm", "Vcpkg") | Where-Object { -not $tools.$_ })
@@ -25,12 +28,12 @@ function Invoke-WindowsUpdate {
   Assert-GufoSource $tools.Git
   if ($CheckOnly) {
     if ($PlanJson) { Write-SetupPlan $tools @() $PlanJson }
-    Write-Host "Preview only; update will fast-forward official main, rebuild, and verify GPU startup."
+    Write-Host "Preview only; update will fast-forward $repository ($branch), rebuild, and verify GPU startup."
     return
   }
   Write-InstallerPhase "source"
-  Write-Host "Updating official Gufo main at $engineRoot..." -ForegroundColor Cyan
-  Invoke-SetupCommand $tools.Git @("-C", $engineRoot, "pull", "--ff-only", "--no-rebase", "--no-autostash", $repository, "main")
+  Write-Host "Updating Gufo ($branch) from $repository at $engineRoot..." -ForegroundColor Cyan
+  Invoke-SetupCommand $tools.Git @("-C", $engineRoot, "pull", "--ff-only", "--no-rebase", "--no-autostash", $repository, "refs/heads/$branch")
   Assert-EngineStopped
   Write-InstallerPhase "dependencies"
   $tools.Vcpkg = Initialize-SetupVcpkg $tools.Git $tools.Vcpkg
