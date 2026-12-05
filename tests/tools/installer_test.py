@@ -109,7 +109,7 @@ class InstallerTest(unittest.TestCase):
                 self.assertEqual(latest, Options(fork_path, jobs=8, gufo_repo=fork_repo, gufo_branch="dev"))
                 command = Installer(root, windows=windows).command("update", latest)
                 flags = ("-GufoPath", "-GufoRepo", "-GufoBranch") if windows else ("--gufo-path", "--gufo-repo", "--gufo-branch")
-                for flag, expected in zip(flags, (fork_path, fork_repo, "dev")):
+                for flag, expected in zip(flags, (str(Path(fork_path).resolve()), fork_repo, "dev")):
                     self.assertEqual(command[command.index(flag) + 1], expected)
 
                 save_options(old, root)
