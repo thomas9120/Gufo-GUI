@@ -1,9 +1,10 @@
 # Local Gufo launcher
 
 This browser control panel manages one official Gufo `serve llm` process. Run
-[setup-windows.bat](../../setup-windows.bat) to build the engine, then use
-[launch-gui.bat](../../launch-gui.bat). See the [main README](../../README.md)
-for prerequisites, custom engine folders, updates, and command-line options.
+[Gufo-Setup.cmd](../../Gufo-Setup.cmd) on Windows or `bash gufo-setup.sh` on
+Linux to build the engine, then use [launch-gui.bat](../../launch-gui.bat) or
+`launch-gui.sh`. See the [main README](../../README.md) for prerequisites,
+custom engine folders, updates, and command-line options.
 
 ## Using the GUI
 
