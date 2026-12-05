@@ -25,6 +25,51 @@ Escape to go back, and Q or Ctrl+C to quit. Review defaults to the Back button;
 installation starts only after choosing Continue. Small terminals can scroll.
 The green, amber, and cream theme follows the older installer.
 
+## Platform prerequisites
+
+Gufo Setup targets Windows 11 x64 and x86-64 Linux on AMD Strix Halo / gfx1151.
+
+### Windows
+
+Install the AMD graphics driver first. Setup then installs missing Git, Visual
+Studio C++ Build Tools/Windows SDK, CMake, Ninja, Rust (via rustup), and 64-bit
+Python using WinGet, reusing suitable existing tools. Setup can request Windows
+elevation and license acceptance for missing tools; dependencies it installs
+are kept under `%LOCALAPPDATA%\Gufo\dependencies`. It does not change your AMD
+driver or graphics memory allocation.
+
+The first run downloads the verified TheRock 10.0.0 and XRT 2.21.75 SDKs and
+prepares a full vcpkg clone. Rustup selects Gufo's pinned Rust toolchain during
+the build. The XRT SDK supplies build headers and libraries; the NPU runtime
+comes from AMD's driver. The SDK comes from the mirror documented by upstream
+because AMD's index no longer serves this version; Setup verifies its pinned
+SHA-256 before extracting it. Downloads and completed build steps are reused
+when setup is rerun.
+
+See the [official Windows prerequisites and build instructions](https://github.com/gufo-org/gufo/blob/main/BUILD-WINDOWS.md).
+
+### Linux
+
+Install the AMD graphics driver and ROCm first, using
+[AMD's Linux instructions](https://rocm.docs.amd.com/projects/install-on-linux/en/latest/)
+(upstream qualifies ROCm 7.2.3), including the hipBLAS, hipBLASLt, rocBLAS,
+hipCUB, rocPRIM and rocWMMA development packages. Add your user to the `render`
+and `video` groups, then log out and back in.
+
+Also install before setup or engine updates:
+
+- 64-bit Python 3.10+ with venv support (`python3-venv` on Debian/Ubuntu).
+- Rust/Cargo 1.88+ through [rustup](https://rustup.rs).
+- XRT with the amdxdna plugin; follow the
+  [upstream Linux prerequisites](https://github.com/gufo-org/gufo/blob/main/docs/install.md).
+  Setup checks its CMake configuration under `/opt/xilinx/xrt/share/cmake/XRT`,
+  `$XILINX_XRT/share/cmake/XRT`, or `$XRT_DIR`. For a custom installation,
+  export `XRT_DIR` before launching Setup.
+
+Setup installs libopus development files with the other system dependencies;
+libsndfile and soxr are no longer required. Rust and XRT must be installed
+separately.
+
 ## Actions
 
 - **Install:** inspect hardware/tools, review missing packages and paths, clone
