@@ -61,7 +61,8 @@ Use arrow keys and **Enter** to select a menu item, **Tab** to move between
 controls, **F2** for settings, **Escape** to go back, and **Q** or **Ctrl+C** to
 quit. Installation starts only after choosing **Continue** on the review screen.
 
-- **Settings / paths:** choose the engine folder, ROCm/TheRock and vcpkg paths,
+- **Settings / paths:** choose the engine folder, engine GitHub repository URL
+  and branch (for building from a Gufo fork), ROCm/TheRock and vcpkg paths,
   and parallel build jobs before installing or updating.
 - **Repair tools / rebuild current source:** rerun setup against the current
   engine revision, reusing completed downloads and build steps.
@@ -73,11 +74,13 @@ For a plain terminal without the full-screen interface, use `--plain`:
 ```powershell
 .\Gufo-Setup.cmd --plain --action install --check-only
 .\Gufo-Setup.cmd --plain --action install --gufo-path "D:\AI\Gufo" --jobs 8
+.\Gufo-Setup.cmd --plain --action install --gufo-path "D:\AI\Gufo-Fork" --gufo-repo "https://github.com/owner/gufo.git" --gufo-branch "main"
 ```
 
 ```sh
 bash gufo-setup.sh --plain --action install --check-only
 bash gufo-setup.sh --plain --action install --gufo-path "$HOME/AI/gufo" --jobs 8
+bash gufo-setup.sh --plain --action install --gufo-path "$HOME/AI/gufo-fork" --gufo-repo "https://github.com/owner/gufo.git" --gufo-branch "main"
 ```
 
 See the [Gufo Setup guide](tools/installer/README.md) for all actions, automation,
@@ -111,16 +114,20 @@ Gufo-GUI/
   build/setup-*.log                  setup logs
 ```
 
-You can choose another folder, including an existing clean checkout of official
-Gufo on `main`. Open **Settings / paths** in the TUI and set the engine source
-folder before choosing Install. The plain-mode examples above provide the same
-choice from the command line.
+You can choose another folder, repository (`https://github.com/owner/repo.git`),
+or branch—including an existing clean checkout of official Gufo or a compatible
+fork. Open **Settings / paths** in the TUI and set the engine source folder,
+repository URL, and branch before choosing Install. The plain-mode examples
+above provide the same choices from the command line.
 
-The folder is remembered for later setup, update, and default executable discovery.
-Setup refuses a fork or modified checkout; it does not convert your existing
-Windows port. To use an already built engine without setup, install 64-bit
-Python 3.10+, run `launch-gui.bat`, and select its executable in the GUI. Keep
-`gufo.exe` beside its runtime DLLs and `rocblas`/`hipblaslt` folders.
+The folder, repository, and branch are remembered for later setup, update, and
+default executable discovery. Setup refuses a checkout whose `origin` remote or
+branch does not match the configured source, and it never converts or overwrites
+an existing checkout: when switching between official Gufo and a fork, choose a
+separate engine source folder. To use an already built engine without setup,
+install 64-bit Python 3.10+, run `launch-gui.bat`, and select its executable in
+the GUI. Keep `gufo.exe` beside its runtime DLLs and `rocblas`/`hipblaslt`
+folders.
 
 Saved presets remain at `%LOCALAPPDATA%\Gufo\launcher.json`, shared with the
 original launcher. Existing executable selections are preserved: if migrating
@@ -131,9 +138,10 @@ you want to migrate. Back up presets using the GUI's Export function.
 
 On either platform, open **Gufo-Setup.cmd** / `bash gufo-setup.sh`:
 
-- **Engine:** stop Gufo in the GUI, choose **Update official Gufo engine**, review
-  the plan, and choose **Continue**. Setup fast-forwards the separate official
-  engine checkout from `main`, rebuilds, and verifies GPU startup.
+- **Engine:** stop Gufo in the GUI, choose **Update Gufo engine**, review
+  the plan, and choose **Continue**. Setup fast-forwards the separate engine
+  checkout on its configured repository and branch (default: official `main`),
+  rebuilds, and verifies GPU startup.
 - **GUI:** close the web GUI and engine, then choose **Update Gufo-GUI**. This
   requires a clean GUI checkout on `main` with the official GUI origin. The TUI
   closes before Git updates the repository. Run Setup again afterward to load
@@ -165,6 +173,7 @@ entry point uses the `--plain`, `--action`, and other options shown above.
 .\setup-windows.bat -CheckOnly                      # show plan without installing
 .\setup-windows.bat -CheckOnly -PlanJson plan.json  # also export the plan
 .\setup-windows.bat -Yes -NoLaunch -Jobs 8
+.\setup-windows.bat -GufoPath "D:\AI\Gufo-Fork" -GufoRepo "https://github.com/owner/gufo.git" -GufoBranch "dev"
 .\setup-windows.bat -Rocm "C:\TheRock\build" -Vcpkg "C:\vcpkg"
 .\update-windows.bat -Jobs 8
 .\launch-gui.bat -Port 8091 -NoBrowser
@@ -271,6 +280,7 @@ opens the GUI when it finishes. Optional arguments for these legacy scripts:
 bash setup-linux.sh --check-only                  # show plan without installing
 bash setup-linux.sh --yes --no-launch --jobs 8
 bash setup-linux.sh --gufo-path ~/AI/gufo --rocm /opt/rocm
+bash setup-linux.sh --gufo-path ~/AI/gufo-fork --gufo-repo https://github.com/owner/gufo.git --gufo-branch dev
 bash update-linux.sh --jobs 8
 bash launch-gui.sh --port 8091 --no-browser
 bash launch-gui.sh --config ~/AI/launcher.json

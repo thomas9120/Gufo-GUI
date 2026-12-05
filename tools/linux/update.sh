@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fast-forward official Gufo main and rebuild; the standalone GUI stays separate.
+# Fast-forward the configured Gufo engine branch and rebuild; the standalone GUI stays separate.
 set -o pipefail
 # shellcheck source=common.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/common.sh"
@@ -8,7 +8,9 @@ stop_label="Update"
 update_usage() {
   cat <<'EOF'
 Usage: update-linux.sh [options]
-  --gufo-path PATH      Official Gufo checkout (default: the folder saved by setup)
+  --gufo-path PATH      Separate Gufo checkout folder (default: the folder saved by setup)
+  --gufo-repo URL       GitHub HTTPS engine repository URL (default: saved or official gufo-org/gufo)
+  --gufo-branch NAME    Engine Git branch to update (default: saved or main)
   --rocm PATH           ROCm installation prefix (default: the saved or detected prefix)
   --extension-dir PATH  Compiled-in extension source directory (repeatable)
   --jobs N              Parallel build jobs, 1-64 (default: 4)
@@ -18,11 +20,13 @@ EOF
 }
 
 parse_update_args() {
-  gufo_path="" rocm="" jobs=4 check_only=0 plan_json=""
+  gufo_path="" gufo_repo="" gufo_branch="" rocm="" jobs=4 check_only=0 plan_json=""
   extension_dirs=()
   while (( $# )); do
     case $1 in
       --gufo-path) [[ $# -ge 2 ]] || die "$1 needs a value."; gufo_path=$2; shift ;;
+      --gufo-repo) [[ $# -ge 2 ]] || die "$1 needs a value."; gufo_repo=$2; shift ;;
+      --gufo-branch) [[ $# -ge 2 ]] || die "$1 needs a value."; gufo_branch=$2; shift ;;
       --rocm) [[ $# -ge 2 ]] || die "$1 needs a value."; rocm=$2; shift ;;
       --extension-dir) [[ $# -ge 2 ]] || die "$1 needs a value."; extension_dirs+=("$2"); shift ;;
       --jobs) [[ $# -ge 2 ]] || die "$1 needs a value."; jobs=$2; shift ;;
@@ -40,6 +44,7 @@ run_linux_update() {
   parse_update_args "$@"
   installer_phase inspect
   resolve_engine_root "$gufo_path"
+  resolve_gufo_source "$gufo_repo" "$gufo_branch"
   detect_setup_tools "$rocm"
   require_engine_toolchains
   [[ -n $rocm_path ]] || missing_system+=("ROCm development files")
@@ -51,12 +56,12 @@ run_linux_update() {
   if (( check_only )); then
     detect_package_manager
     write_setup_plan
-    printf 'Preview only; update will fast-forward official main, rebuild, and verify GPU startup.\n'
+    printf 'Preview only; update will fast-forward %s (%s), rebuild, and verify GPU startup.\n' "$repository" "$branch"
     return 0
   fi
   installer_phase source
-  info "Updating official Gufo main at $engine_root..."
-  setup_command "$git_bin" -C "$engine_root" pull --ff-only --no-rebase --no-autostash "$repository" main
+  info "Updating Gufo ($branch) from $repository at $engine_root..."
+  setup_command "$git_bin" -C "$engine_root" pull --ff-only --no-rebase --no-autostash "$repository" "$branch"
   assert_engine_stopped
   save_setup_state
   installer_phase build

@@ -6,14 +6,16 @@ import os
 import subprocess
 import sys
 
-from core import Installer, Options, Runner, describe_plan, load_options, parse_event
+from core import BRANCH, REPOSITORY, Installer, Options, Runner, describe_plan, load_options, parse_event
 
 
 def parser():
-    result = argparse.ArgumentParser(description="Gufo-GUI setup and official Gufo engine manager")
+    result = argparse.ArgumentParser(description="Gufo-GUI setup and Gufo engine manager")
     result.add_argument("--plain", action="store_true", help="Use a plain terminal, without TUI dependencies")
     result.add_argument("--action", choices=("install", "update", "repair", "launch", "update-gui"))
-    result.add_argument("--gufo-path", help="Separate official engine checkout")
+    result.add_argument("--gufo-path", help="Separate engine checkout folder")
+    result.add_argument("--gufo-repo", help=f"GitHub HTTPS engine repository URL (default: {REPOSITORY})")
+    result.add_argument("--gufo-branch", help=f"Engine Git branch to clone and update (default: {BRANCH})")
     result.add_argument("--rocm", help="ROCm/TheRock installation prefix")
     result.add_argument("--vcpkg", help="Windows vcpkg checkout")
     result.add_argument("--extension-dir", action="append", dest="extension_dirs",
@@ -79,9 +81,12 @@ def main():
     args = parser().parse_args()
     installer = Installer()
     options = load_options()
-    for key in ("gufo_path", "rocm", "vcpkg", "jobs", "extension_dirs"):
+    previous_repo = options.effective_repo
+    for key in ("gufo_path", "gufo_repo", "gufo_branch", "rocm", "vcpkg", "jobs", "extension_dirs"):
         if getattr(args, key) is not None:
             setattr(options, key, getattr(args, key))
+    if args.gufo_repo is not None and args.gufo_branch is None and options.effective_repo != previous_repo:
+        options.gufo_branch = ""
     options.validate()
     if args.plain or args.check_only or not (sys.stdin.isatty() and sys.stdout.isatty()):
         return plain(installer, options, args)

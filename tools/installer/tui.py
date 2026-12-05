@@ -12,7 +12,8 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Footer, Input, Label, OptionList, ProgressBar, RichLog, Static
 from textual.widgets.option_list import Option
 
-from core import PHASES, REPOSITORY, Installer, Options, Runner, describe_plan, parse_event, save_options
+from core import (BRANCH, PHASES, REPOSITORY, Installer, Options, Runner,
+                  describe_plan, is_official_repository, parse_event, save_options)
 from main import authenticate
 
 
@@ -64,11 +65,11 @@ class SetupApp(App):
                          " ###  #####\n"
                          " ###.  ####    Windows / Linux\n"
                          "  '######'", id="banner", markup=False)
-            yield Static("Gufo-GUI + official Gufo engine   ·   Windows / Linux", id="subtitle")
+            yield Static("Gufo-GUI + Gufo engine   ·   Windows / Linux", id="subtitle")
             with VerticalScroll(id="home", classes="panel"):
                 yield Static("", id="facts", markup=False)
                 yield OptionList(Option("Install Gufo and prepare GUI", id="install"),
-                                 Option("Update official Gufo engine", id="update"),
+                                 Option("Update Gufo engine", id="update"),
                                  Option("Repair tools / rebuild current source", id="repair"),
                                  Option("Launch Gufo-GUI", id="launch"),
                                  Option("Update Gufo-GUI", id="update-gui"),
@@ -78,6 +79,10 @@ class SetupApp(App):
                 with VerticalScroll():
                     yield Label("Engine source folder (blank uses saved location or ./gufo)")
                     yield Input(id="gufo_path")
+                    yield Label("Engine repository URL (blank uses official gufo-org/gufo)")
+                    yield Input(id="gufo_repo", placeholder=REPOSITORY)
+                    yield Label("Engine branch (blank uses main)")
+                    yield Input(id="gufo_branch", placeholder=BRANCH)
                     yield Label("ROCm / TheRock prefix (blank detects automatically)")
                     yield Input(id="rocm")
                     yield Label("vcpkg folder (Windows only; blank uses managed dependencies)")
@@ -126,9 +131,12 @@ class SetupApp(App):
                 revision = result.stdout.strip() if result.returncode == 0 else "checkout needs attention"
             except (OSError, subprocess.TimeoutExpired):
                 revision = "Git unavailable"
+        repo = self.options.effective_repo
+        branch = self.options.effective_branch
+        tag = "" if is_official_repository(repo) else " [fork]"
         self.query_one("#facts", Static).update(
             f"{platform.system()} {platform.machine()}\nEngine: {source}\nRevision: {revision}\n"
-            f"Source: {REPOSITORY} (main)\nBuild jobs: {self.options.jobs}\n")
+            f"Source: {repo} ({branch}){tag}\nBuild jobs: {self.options.jobs}\n")
 
     def show(self, view):
         self.view = view
@@ -260,7 +268,7 @@ class SetupApp(App):
     def action_settings(self):
         if self.busy:
             return
-        for key in ("gufo_path", "rocm", "vcpkg", "jobs"):
+        for key in ("gufo_path", "gufo_repo", "gufo_branch", "rocm", "vcpkg", "jobs"):
             self.query_one(f"#{key}", Input).value = str(getattr(self.options, key))
         self.query_one("#extension_dirs", Input).value = ";".join(self.options.extension_dirs)
         self.show("settings")
@@ -269,7 +277,8 @@ class SetupApp(App):
     @on(Button.Pressed, "#save")
     def save(self):
         try:
-            values = {key: self.query_one(f"#{key}", Input).value.strip() for key in ("gufo_path", "rocm", "vcpkg", "jobs")}
+            values = {key: self.query_one(f"#{key}", Input).value.strip()
+                      for key in ("gufo_path", "gufo_repo", "gufo_branch", "rocm", "vcpkg", "jobs")}
             values["jobs"] = int(values["jobs"])
             raw_exts = self.query_one("#extension_dirs", Input).value
             values["extension_dirs"] = [part.strip() for part in raw_exts.split(";") if part.strip()]
