@@ -150,6 +150,14 @@ test("Chinese errors, running state, and metrics retain data across language cha
   assert.equal(translate("context: enter a whole number from 0 to 99."), "上下文长度：请输入 0 到 99 之间的整数。");
   assert.equal(translate("Port 8080 is already in use. Choose another port."), "端口 8080 已被占用，请选择其他端口。");
   assert.equal(translate("Model: select an existing GGUF file."), "主模型：请选择实际存在的 GGUF 文件。");
+  assert.equal(
+    translate("DFlash2 draft: checkpoint folder must contain config.json and model.safetensors."),
+    "DFlash2 草稿模型：检查点目录必须包含 config.json 和 model.safetensors。",
+  );
+  assert.equal(
+    translate("DFlash2 draft: config.json must be beside the safetensors file."),
+    "DFlash2 草稿模型：safetensors 文件所在目录必须包含 config.json。",
+  );
   assert.equal(translate("Unrecognized engine message: untouched"), "Unrecognized engine message: untouched");
   const runtime = createRuntime(() => {});
   runtime.render({ state: "ready", pid: 123, logs: ["raw engine log"], model_name: "中文-model",
@@ -573,25 +581,29 @@ test("Inkling 2 Mini offers both draft modes, projector guidance and opt-in defa
   assert.equal(env.$("think").querySelector('[value="off"]').textContent, "Off");
 });
 
-test("Qwen4 35B-A3B offers MTP with an optional draft file, projector guidance and defaults", async (t) => {
+test("Qwen4 35B-A3B offers DFlash2 and optional MTP, projector guidance and defaults", async (t) => {
   const env = await setup(t);
   const { createSettingsForm } = await env.use("settings-form.js");
+  const { initFilePicker } = await env.use("file-picker.js");
   const { setLanguage } = await env.use("i18n.js");
   const { settings, families, modes } = env.initial;
   const form = createSettingsForm({ ...settings, speculative: "mtp", temperature: 0.7, top_p: 1.0, top_k: 0, min_p: 0.1 }, families, modes, () => {});
 
   const mtpGroup = env.$("mtp_model").closest("[data-speculative-file]");
   const mtpOptional = mtpGroup.querySelector("[data-speculative-optional]");
+  const dflashGroup = env.$("dflash_model").closest("[data-speculative-file]");
 
   edit(env, "model_family", "qwen4_35b_a3b");
   assert.equal(env.$("model_family").selectedOptions[0].textContent, "Qwen4 35B-A3B");
-  assert.deepEqual(Array.from(env.$("speculative").options, ({ value }) => value), ["off", "mtp"]);
+  assert.deepEqual(Array.from(env.$("speculative").options, ({ value }) => value), ["off", "dflash2", "mtp"]);
   assert.equal(form.values().speculative, "mtp");
   assert.equal(mtpGroup.hidden, false);
+  assert.equal(dflashGroup.hidden, true);
   assert.equal(mtpOptional.hidden, false);
   assert.match(env.$("mtp_model").placeholder, /built-in MTP head/);
   assert.match(env.$("speculative-hint").textContent, /built-in head/);
   assert.match(env.$("mmproj-hint").textContent, /mmproj-BF16\.gguf/);
+  assert.match(env.$("family-hint").textContent, /model\.safetensors/);
   assert.match(env.$("family-hint").textContent, /own head/);
   assert.match(env.$("thinking-hint").textContent, /low, high and xhigh/);
   assert.equal(env.$("think").querySelector('[value="off"]').textContent, "Off");
@@ -599,14 +611,50 @@ test("Qwen4 35B-A3B offers MTP with an optional draft file, projector guidance a
   setLanguage("zh-CN");
   assert.equal(env.$("mtp_model").placeholder, "留空以使用模型自带的 MTP 头");
   assert.match(env.$("speculative-hint").textContent, /模型自带/);
+  assert.match(env.$("family-hint").textContent, /RadixArk/);
+  assert.equal(env.$("dflash_model").placeholder, "DFlash2 GGUF、model.safetensors 或目录");
   setLanguage("en");
   assert.match(env.$("mtp_model").placeholder, /built-in MTP head/);
+
+  edit(env, "speculative", "dflash2");
+  assert.equal(dflashGroup.hidden, false);
+  assert.equal(mtpGroup.hidden, true);
+  assert.equal(env.$("speculative-hint").textContent, "Match the draft file to your main model.");
+  edit(env, "dflash_model", "C:\\models\\Qwen4-35B-A3B-Dflash2\\");
+  assert.equal(env.$("dflash_model-filename").textContent, "Qwen4-35B-A3B-Dflash2");
+
+  // DFlash2 picker uses kind=dflash, allows selecting a checkpoint folder or safetensors/GGUF file.
+  env.window.fetch = async (url) => {
+    assert.match(url, /kind=dflash/);
+    return {
+      ok: true,
+      json: async () => ({
+        path: "C:\\models\\Qwen4-35B-A3B-Dflash2",
+        parent: "C:\\models",
+        roots: ["C:\\"],
+        entries: [
+          { name: "Qwen4-35B-A3B-DFlash2-Q4_K_M.gguf", path: "C:\\models\\Qwen4-35B-A3B-Dflash2\\Qwen4-35B-A3B-DFlash2-Q4_K_M.gguf", directory: false, shards: 1 },
+          { name: "model.safetensors", path: "C:\\models\\Qwen4-35B-A3B-Dflash2\\model.safetensors", directory: false, shards: 1 },
+        ],
+      }),
+    };
+  };
+  initFilePicker("C:\\");
+  env.window.document.querySelector('[data-browse="dflash_model"]').click(); await tick();
+  assert.equal(env.$("select-folder").hidden, false);
+  const icons = Array.from(env.$("picker-entries").querySelectorAll(".file-icon"), (el) => el.textContent);
+  assert.deepEqual(icons, ["GGUF", "FILE"]);
+  env.$("select-folder").click();
+  assert.equal(form.values().dflash_model, "C:\\models\\Qwen4-35B-A3B-Dflash2");
+  assert.equal(env.$("dflash_model-filename").textContent, "Qwen4-35B-A3B-Dflash2");
 
   env.$("family-defaults").click();
   const values = form.values();
   for (const [key, value] of Object.entries(families.qwen4_35b_a3b.defaults)) {
     assert.equal(values[key], value, key);
   }
+  assert.equal(values.speculative, "dflash2");
+  assert.equal(values.dflash_model, "C:\\models\\Qwen4-35B-A3B-Dflash2");
   assert.equal(values.served_model_name, "qwen4-35b-a3b-q4");
   assert.equal(values.think, "auto");
   assert.equal(values.temperature, 1.0);
@@ -614,6 +662,7 @@ test("Qwen4 35B-A3B offers MTP with an optional draft file, projector guidance a
   assert.equal(values.top_k, 20);
   assert.equal(values.min_p, 0.0);
 
+  edit(env, "speculative", "mtp");
   edit(env, "model_family", "generic");
   assert.equal(mtpOptional.hidden, true);
   assert.equal(env.$("mtp_model").placeholder, "Matching shared Q8_0 sidecar");
