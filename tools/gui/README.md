@@ -17,11 +17,11 @@ Older presets retain unlimited thinking until a budget is explicitly saved.
 1. Choose a models folder and select a main GGUF. Browse subfolders or paste
    an absolute path. For split models, select the first shard.
 2. Choose a model family and speculative mode. Use MTP for Flash-Next and
-   Qwen4 35B-A3B, DFlash2 for Qwen3.8-27B and Inkling 2 Mini on current Gufo
-   builds, or DSpark for DeepSeek V4 Flash and older Gufo builds that support
-   Inkling DSpark. Select the matching sidecar, draft, or support model, or
-   choose Off; Qwen4 35B-A3B's MTP file is optional. Gufo checks compatibility
-   when loading the selected files.
+   Qwen4 35B-A3B, DFlash2 for Qwen4 35B-A3B, Qwen3.8-27B and Inkling 2 Mini on
+   current Gufo builds, or DSpark for DeepSeek V4 Flash and older Gufo builds
+   that support Inkling DSpark. Select the matching sidecar, draft, or support
+   model, or choose Off; Qwen4 35B-A3B's MTP file is optional. Gufo checks
+   compatibility when loading the selected files.
 3. Optionally select a vision projector. Gufo can auto-discover projectors
    for some models. An incompatible projector can fail during model loading.
 4. Check the executable. New presets default to the official checkout's
@@ -53,9 +53,11 @@ temperature 1, top-k 0, top-p 1, and min-p 0. **Lowest effort** can still
 produce a short thought. See [Gufo's Inkling 2 Mini guide](https://github.com/gufo-org/gufo/blob/main/docs/models/inkling-2-mini.md).
 
 For **Qwen4 35B-A3B**, select `Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf`
-as the main model and add `mmproj-BF16.gguf` to accept images. The weights
-carry the model's MTP head, so **MTP** needs no draft file: leave the MTP file
-blank, or select the first shard or `MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf`.
+as the main model and add `mmproj-BF16.gguf` to accept images. For **DFlash2**,
+select RadixArk's checkpoint (`model.safetensors` or the folder containing
+`config.json` and `model.safetensors`) or a converted DFlash2 GGUF. The weights
+also carry the model's MTP head, so **MTP** needs no draft file: leave the MTP
+file blank, or select the first shard or `MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf`.
 **Use family defaults** sets the API name to `qwen4-35b-a3b-q4`, keeps the
 model's default thinking (high effort), and sets temperature 1, top-p 0.95,
 top-k 20, and min-p 0. Gufo maps the reasoning levels to the model's `low`,

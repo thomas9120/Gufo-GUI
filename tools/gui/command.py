@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from files import check_gguf
+from files import check_dflash_draft, check_gguf
 from models import MODEL_FAMILIES
 from settings import validate_settings
 
@@ -52,7 +52,11 @@ def build_command(values, *, check_files=False, extension_info=None):
         if settings["mmproj"]:
             check_gguf(settings["mmproj"], "Vision projector")
         if draft is not None:
-            check_gguf(draft, DRAFT_MODES[settings["speculative"]]["label"], sharded=True)
+            label = DRAFT_MODES[settings["speculative"]]["label"]
+            if settings["speculative"] == "dflash2":
+                check_dflash_draft(draft, label)
+            else:
+                check_gguf(draft, label, sharded=True)
         if settings["cache_disk"]:
             directory = Path(settings["cache_disk_dir"])
             if any(path.exists() and not path.is_dir() for path in (directory, *directory.parents)):

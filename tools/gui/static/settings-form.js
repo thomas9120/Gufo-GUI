@@ -267,7 +267,8 @@ export function createSettingsForm(initial, families, modes, onEdit, initialExte
     $("family-defaults").hidden = !Object.keys(family.defaults).length;
     for (const key of ["model", "mtp_model", "dflash_model", "dspark_model", "mmproj"]) {
       $(key).title = $(key).value;
-      $(`${key}-filename`).textContent = $(key).value.split(/[\\/]/).pop();
+      const trimmed = $(key).value.replace(/[\\/]+$/, "");
+      $(`${key}-filename`).textContent = trimmed.split(/[\\/]/).pop() || $(key).value;
     }
     for (const input of element.querySelectorAll('[data-provider-type="path"]')) {
       input.title = input.value;

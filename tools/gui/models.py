@@ -52,13 +52,15 @@ MODEL_FAMILIES = {
     },
     "qwen4_35b_a3b": {
         "label": "Qwen4 35B-A3B",
-        "speculative": ("off", "mtp"),
+        "speculative": ("off", "dflash2", "mtp"),
         "reasoning_effort": REASONING_LEVELS,
         "defaults": {"think": "auto", "reasoning_effort": "auto",
                      "served_model_name": "qwen4-35b-a3b-q4", "temperature": 1.0,
                      "top_p": 0.95, "top_k": 20, "min_p": 0.0},
-        "hint": ("Use Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf. MTP drafts with the model's own head: "
-                 "leave the MTP file blank, or select the first shard or mtp-Qwen4-35B-A3B-Q8_0.gguf."),
+        "hint": ("Use Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf. For DFlash2, select RadixArk's "
+                 "checkpoint (model.safetensors or its folder with config.json) or a converted GGUF. "
+                 "MTP drafts with the model's own head: leave the MTP file blank, or select the first "
+                 "shard or mtp-Qwen4-35B-A3B-Q8_0.gguf."),
         "projector_hint": "Select mmproj-BF16.gguf from Qwen4 35B-A3B to accept images.",
         "thinking_hint": ("Auto uses high effort. Gufo maps the levels to Qwen4's low, high and xhigh. "
                           "Clients can override the level per request."),
