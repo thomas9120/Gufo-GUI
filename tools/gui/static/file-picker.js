@@ -41,7 +41,8 @@ export function initFilePicker(homeFolder) {
     text($("picker-entries"), "Loading folder…");
     $("select-folder").disabled = true;
     try {
-      const result = await api(`browse?${new URLSearchParams({ path, kind: pickerKind })}`);
+      const apiKind = pickerKind === "models_folder" ? "gguf" : pickerKind;
+      const result = await api(`browse?${new URLSearchParams({ path, kind: apiKind })}`);
       if (version !== browseVersion) return false;
       listing = result;
       $("picker-path").value = listing.path;

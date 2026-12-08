@@ -967,8 +967,8 @@ test("models folder picker shows GGUF files for reference, falls back from dead 
   env.window.document.querySelector('[data-browse="models_dir"]').click();
   await tick(); await tick(); await tick();
 
-  // Falls back from the unplugged path to home using models_folder kind.
-  assert.deepEqual(browsed[0], [missing, "models_folder"]);
+  // Falls back from the unplugged path to home and queries GGUF + folder entries.
+  assert.deepEqual(browsed[0], [missing, "gguf"]);
   assert.equal(env.$("picker-path").value, home);
   assert.equal(env.$("picker-title").textContent, "Choose models folder");
   assert.equal(env.$("select-folder").hidden, false);
