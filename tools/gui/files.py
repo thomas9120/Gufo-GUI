@@ -27,27 +27,6 @@ def check_gguf(value, label, *, sharded=False):
                 raise ValueError(f"{label}: missing shard {sibling.name}.")
 
 
-def check_dflash_draft(value, label):
-    """Validate a DFlash2 drafter: converted GGUF, safetensors checkpoint, or checkpoint folder."""
-    if not value:
-        raise ValueError(f"{label}: select an existing GGUF file, safetensors checkpoint, or checkpoint folder.")
-    path = Path(value)
-    if path.is_dir():
-        if not (path / "config.json").is_file() or not (path / "model.safetensors").is_file():
-            raise ValueError(f"{label}: checkpoint folder must contain config.json and model.safetensors.")
-        return
-    if path.is_file():
-        suffix = path.suffix.lower()
-        if suffix == ".gguf":
-            check_gguf(value, label, sharded=True)
-            return
-        if suffix == ".safetensors":
-            if not (path.parent / "config.json").is_file():
-                raise ValueError(f"{label}: config.json must be beside the safetensors file.")
-            return
-    raise ValueError(f"{label}: select an existing GGUF file, safetensors checkpoint, or checkpoint folder.")
-
-
 def _clean_browse_path(value):
     text = (value or "").strip()
     if len(text) >= 2 and text[0] == text[-1] and text[0] in ("'", '"'):
@@ -58,7 +37,7 @@ def _clean_browse_path(value):
 
 
 def browse_directory(value, kind="gguf"):
-    if kind not in ("gguf", "dflash", "executable", "folder", "models_folder", "path"):
+    if kind not in ("gguf", "executable", "folder", "models_folder", "path"):
         raise ValueError("Unknown file picker type.")
     cleaned = _clean_browse_path(value)
     path = Path(cleaned or Path.home()).expanduser()
@@ -80,16 +59,11 @@ def browse_directory(value, kind="gguf"):
                     if kind in ("gguf", "models_folder") and (not lower.endswith(".gguf") or
                                                               (shard and int(shard[2]) != 1)):
                         continue
-                    if kind == "dflash" and (
-                        not (lower.endswith(".gguf") or lower.endswith(".safetensors"))
-                        or (shard and int(shard[2]) != 1)
-                    ):
-                        continue
                     if kind == "executable" and not (lower.endswith(".exe") or child.name == "gufo"):
                         continue
                 entries.append({"name": child.name, "path": str(path / child.name),
                                 "directory": is_dir,
-                                "shards": int(shard[3]) if (shard and kind in ("gguf", "models_folder", "dflash")) else 1})
+                                "shards": int(shard[3]) if (shard and kind in ("gguf", "models_folder")) else 1})
             except OSError:
                 continue  # A deleted or inaccessible entry need not hide the folder.
     entries.sort(key=lambda entry: (not entry["directory"], entry["name"].casefold()))

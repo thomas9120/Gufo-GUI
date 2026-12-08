@@ -154,38 +154,26 @@ class EngineAlignmentTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "MTP sidecar"):
                 build_command(configured | {"model_family": "qwen38_flash_next"}, check_files=True)
 
-            # DFlash2 accepts a converted GGUF, RadixArk's model.safetensors, or its checkpoint folder.
+            # DFlash2 drafts are converted GGUFs; Gufo's loader reads only GGUF.
             dflash_gguf = root / "Qwen4-35B-A3B-DFlash2-Q4_K_M.gguf"
             dflash_gguf.write_bytes(b"GGUF")
             ckpt_dir = root / "Qwen4-35B-A3B-Dflash2"
             ckpt_dir.mkdir()
-            ckpt_config = ckpt_dir / "config.json"
             ckpt_weights = ckpt_dir / "model.safetensors"
-            ckpt_config.write_text("{}", encoding="utf-8")
             ckpt_weights.write_bytes(b"weights")
             dflash_base = configured | {"speculative": "dflash2"}
             with self.assertRaisesRegex(ValueError, "DFlash2 draft"):
                 build_command(dflash_base, check_files=True)
-            for draft in (dflash_gguf, ckpt_weights, ckpt_dir):
+            settings = dflash_base | {"dflash_model": str(dflash_gguf)}
+            save_document(path, new_document(settings))
+            restored = resolved_settings(load_document(path))
+            command = build_command(restored, check_files=True)
+            self.assertEqual(command[command.index("--speculative") + 1], "dflash2")
+            self.assertEqual(command[command.index("--dflash-model") + 1], str(dflash_gguf))
+            self.assertNotIn("--mtp-model", command)
+            for draft in (ckpt_weights, ckpt_dir):
                 with self.subTest(dflash_draft=draft.name):
-                    settings = dflash_base | {"dflash_model": str(draft)}
-                    save_document(path, new_document(settings))
-                    restored = resolved_settings(load_document(path))
-                    command = build_command(restored, check_files=True)
-                    self.assertEqual(command[command.index("--speculative") + 1], "dflash2")
-                    self.assertEqual(command[command.index("--dflash-model") + 1], str(draft))
-                    self.assertNotIn("--mtp-model", command)
-            # Safetensors checkpoints require config.json alongside model.safetensors.
-            ckpt_config.unlink()
-            with self.assertRaisesRegex(ValueError, "config.json must be beside"):
-                build_command(dflash_base | {"dflash_model": str(ckpt_weights)}, check_files=True)
-            with self.assertRaisesRegex(ValueError, "checkpoint folder must contain"):
-                build_command(dflash_base | {"dflash_model": str(ckpt_dir)}, check_files=True)
-            ckpt_config.write_text("{}", encoding="utf-8")
-            ckpt_weights.unlink()
-            with self.assertRaisesRegex(ValueError, "checkpoint folder must contain"):
-                build_command(dflash_base | {"dflash_model": str(ckpt_dir)}, check_files=True)
-            with self.assertRaisesRegex(ValueError, "GGUF file, safetensors checkpoint, or checkpoint folder"):
-                build_command(dflash_base | {"dflash_model": str(ckpt_config)}, check_files=True)
+                    with self.assertRaisesRegex(ValueError, "select an existing GGUF file"):
+                        build_command(dflash_base | {"dflash_model": str(draft)}, check_files=True)
         with self.assertRaisesRegex(ValueError, "Qwen4 35B-A3B does not support"):
             validate_settings(values | {"speculative": "dspark"})

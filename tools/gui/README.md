@@ -54,10 +54,12 @@ produce a short thought. See [Gufo's Inkling 2 Mini guide](https://github.com/gu
 
 For **Qwen4 35B-A3B**, select `Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf`
 as the main model and add `mmproj-BF16.gguf` to accept images. For **DFlash2**,
-select RadixArk's checkpoint (`model.safetensors` or the folder containing
-`config.json` and `model.safetensors`) or a converted DFlash2 GGUF. The weights
-also carry the model's MTP head, so **MTP** needs no draft file: leave the MTP
-file blank, or select the first shard or `MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf`.
+select a converted DFlash2 GGUF such as `Qwen4-35B-A3B-DFlash2-Q4_K_M.gguf`
+(from `gufo-org/Qwen4-35B-A3B-DFlash2-GGUF`). Gufo's loader reads only GGUF
+drafts, so convert RadixArk's safetensors checkpoint with
+`tools/models/qwen4_35b_a3b/convert_dflash2.py` and quantize it first. The
+weights also carry the model's MTP head, so **MTP** needs no draft file: leave
+the MTP file blank, or select the first shard or `MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf`.
 **Use family defaults** sets the API name to `qwen4-35b-a3b-q4`, keeps the
 model's default thinking (high effort), and sets temperature 1, top-p 0.95,
 top-k 20, and min-p 0. Gufo maps the reasoning levels to the model's `low`,

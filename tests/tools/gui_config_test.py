@@ -221,11 +221,6 @@ class ConfigTest(unittest.TestCase):
             self.assertEqual([entry["name"] for entry in result["entries"]],
                              ["subfolder", "model-00001-of-00002.gguf", "mtp.gguf"])
             self.assertEqual(result["entries"][1]["shards"], 2)
-            dflash_result = browse_directory(directory, "dflash")
-            self.assertEqual([entry["name"] for entry in dflash_result["entries"]],
-                             ["subfolder", "model-00001-of-00002.gguf", "model.safetensors", "mtp.gguf"])
-            self.assertEqual(dflash_result["entries"][1]["shards"], 2)
-            self.assertEqual(dflash_result["entries"][2]["shards"], 1)
             self.assertEqual([entry["name"] for entry in browse_directory(directory, "executable")["entries"]],
                              ["subfolder", "gufo.exe"])
             models_folder_result = browse_directory(directory, "models_folder")

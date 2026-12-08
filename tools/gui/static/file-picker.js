@@ -86,8 +86,7 @@ export function initFilePicker(homeFolder) {
       else row.type = "button";
       const icon = document.createElement("span"); icon.className = "file-icon";
       text(icon, entry.directory ? "DIR"
-        : pickerKind === "gguf" || pickerKind === "models_folder"
-          || (pickerKind === "dflash" && entry.name.toLowerCase().endsWith(".gguf")) ? "GGUF"
+        : pickerKind === "gguf" || pickerKind === "models_folder" ? "GGUF"
         : pickerKind === "executable" ? "EXE" : "FILE");
       const name = document.createElement("span"); name.textContent = entry.name;
       row.append(icon, name);
@@ -114,7 +113,7 @@ export function initFilePicker(homeFolder) {
     if (!button) return;
     pickerTarget = button.dataset.browse; pickerKind = button.dataset.kind;
     const defaultTitle = pickerKind === "folder" || pickerKind === "models_folder" ? "Choose a folder"
-      : pickerKind === "path" || pickerKind === "dflash" ? "Choose a file or folder" : "Choose a file";
+      : pickerKind === "path" ? "Choose a file or folder" : "Choose a file";
     text($("picker-title"), button.getAttribute("data-i18n-aria-label") || button.getAttribute("aria-label") || defaultTitle);
     const hint = $("picker-hint");
     if (hint) {
@@ -123,7 +122,7 @@ export function initFilePicker(homeFolder) {
         : pickerKind === "folder" ? "Open a folder and click Use this folder to select it."
         : "Split models appear once, using their first shard.");
     }
-    $("select-folder").hidden = !["folder", "models_folder", "path", "dflash"].includes(pickerKind);
+    $("select-folder").hidden = !["folder", "models_folder", "path"].includes(pickerKind);
     $("picker-roots").replaceChildren();
     const homeButton = document.createElement("button");
     homeButton.type = "button"; text(homeButton, "Home");
@@ -135,7 +134,7 @@ export function initFilePicker(homeFolder) {
     const modelsDir = cleanPath($("models_dir").value || "");
     const candidates = pickerKind === "models_folder"
       ? uniquePaths([current, parent, homeFolder])
-      : pickerKind === "folder" || pickerKind === "path" || pickerKind === "dflash"
+      : pickerKind === "folder" || pickerKind === "path"
         ? uniquePaths([current, parent, modelsDir, homeFolder])
         : pickerTarget === "model"
           ? uniquePaths([modelsDir, parent, homeFolder])
