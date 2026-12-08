@@ -920,3 +920,163 @@ test("extensions dialog reports the engine extension API and blocks builds witho
   assert.equal(env.$("ext-update-all").disabled, true);
   assert.equal(env.$("ext-catalog-list").querySelector("button[data-ext-action]").disabled, true);
 });
+
+test("models folder picker shows GGUF files for reference, falls back from dead paths, and resolves typed paths", async (t) => {
+  const env = await setup(t);
+  const { initFilePicker } = await env.use("file-picker.js");
+  const home = "C:\\Users\\tester";
+  const missing = "Z:\\unplugged\\models";
+  const leaf = "D:\\models\\Qwen4";
+  const browsed = [];
+
+  env.$("models_dir").value = missing;
+  env.window.fetch = async (url) => {
+    const { searchParams } = new URL(url, "http://localhost");
+    const reqPath = searchParams.get("path");
+    const kind = searchParams.get("kind");
+    browsed.push([reqPath, kind]);
+    if (reqPath === missing || reqPath === "Z:\\unplugged") {
+      return { ok: false, status: 400, json: async () => ({ error: "Choose an existing folder using its full path." }) };
+    }
+    if (reqPath === home) {
+      return {
+        ok: true,
+        json: async () => ({
+          path: home,
+          parent: "C:\\Users",
+          roots: [home, "C:\\", "D:\\"],
+          entries: [{ name: "Qwen4", path: leaf, directory: true, shards: 1 }],
+        }),
+      };
+    }
+    if (reqPath === leaf || reqPath === `"${leaf}"`) {
+      return {
+        ok: true,
+        json: async () => ({
+          path: leaf,
+          parent: "D:\\models",
+          roots: [home, "C:\\", "D:\\"],
+          entries: [{ name: "Qwen4-00001-of-00002.gguf", path: `${leaf}\\Qwen4-00001-of-00002.gguf`, directory: false, shards: 2 }],
+        }),
+      };
+    }
+    assert.fail(`Unexpected browse request: ${url}`);
+  };
+
+  initFilePicker(home);
+  env.window.document.querySelector('[data-browse="models_dir"]').click();
+  await tick(); await tick(); await tick();
+
+  // Falls back from the unplugged path to home using models_folder kind.
+  assert.deepEqual(browsed[0], [missing, "models_folder"]);
+  assert.equal(env.$("picker-path").value, home);
+  assert.equal(env.$("picker-title").textContent, "Choose models folder");
+  assert.equal(env.$("select-folder").hidden, false);
+
+  // Navigating into a leaf folder that only has GGUF files shows them instead of "No matching files or folders."
+  env.$("picker-entries").querySelector("button").click(); await tick();
+  assert.equal(env.$("picker-path").value, leaf);
+  assert.doesNotMatch(env.$("picker-entries").textContent, /No matching files or folders/);
+  assert.match(env.$("picker-entries").textContent, /Qwen4-00001-of-00002\.gguf/);
+  assert.match(env.$("picker-entries").textContent, /2 shards/);
+  assert.equal(env.$("picker-entries").querySelector("button"), null);
+  const previewRow = env.$("picker-entries").querySelector(".file-preview");
+  assert.ok(previewRow);
+  previewRow.click();
+  assert.equal(env.$("file-dialog").open, true);
+
+  // Clicking Use this folder with an edited (and quoted) path resolves it before selecting.
+  env.$("picker-path").value = `"${leaf}"`;
+  env.$("select-folder").click(); await tick();
+  assert.equal(env.$("models_dir").value, leaf);
+  assert.equal(env.$("file-dialog").open, false);
+});
+
+test("Clear all resets form fields and extension options to defaults without saving presets", async (t) => {
+  const env = await setup(t);
+  const requests = [];
+  const customSettings = {
+    ...env.initial.defaults,
+    model_family: "qwen4_35b_a3b",
+    models_dir: "D:\\models\\Qwen4",
+    model: "D:\\models\\Qwen4\\qwen4.gguf",
+    speculative: "dflash2",
+    dflash_model: "D:\\models\\Qwen4-DFlash2",
+    mmproj: "D:\\models\\Qwen4\\mmproj-BF16.gguf",
+    context: 131072,
+    max_tokens: 4096,
+    reasoning_budget: 2048,
+    think: "auto",
+    reasoning_effort: "high",
+    preserve_thinking: "on",
+    cache_ram_gib: 16,
+    cache_ram_off: true,
+    cache_disk: true,
+    cache_disk_gib: 32,
+    host: "0.0.0.0",
+    port: 9090,
+    served_model_name: "custom-qwen4",
+    temperature: 0.6,
+    provider_options: { "--dfly-draft-tokens": 5 },
+  };
+  env.initial.saved = true;
+  env.initial.settings = customSettings;
+  env.initial.document.launcher = {
+    executable: customSettings.executable,
+    models_dir: customSettings.models_dir,
+    host: customSettings.host,
+    port: customSettings.port,
+  };
+  env.initial.document.presets[0].settings = Object.fromEntries(
+    Object.entries(customSettings).filter(([key]) => !["executable", "models_dir", "host", "port"].includes(key)),
+  );
+  env.initial.extensions = {
+    available: true,
+    error: "",
+    extensions: [{ name: "hy4flash", version: "0.1.0", builtin: false, installed: true, status: "ready" }],
+    excluded: [],
+    providers: [{ id: "hy4flash", extension: "hy4flash", available: true, reason: "" }],
+    options: [{ name: "--dfly-draft-tokens", type: "integer", help: "Draft tokens", providers: ["hy4flash"], extensions: ["hy4flash"], draft_mode: "" }],
+    draft_options: {},
+  };
+
+  env.window.fetch = async (url, options) => {
+    requests.push(url);
+    const response = url === "/api/settings" ? structuredClone(env.initial)
+      : url === "/api/status" ? { state: "stopped", logs: [], pid: null }
+      : url === "/api/preview" ? { command: `gufo --model ${JSON.parse(options.body).model}` }
+      : assert.fail(`Unexpected request ${url}`);
+    return { ok: true, json: async () => response };
+  };
+
+  await env.use("app.js"); await tick();
+  assert.equal(env.$("clear-settings").disabled, false);
+  assert.equal(env.$("model").value, customSettings.model);
+  assert.equal(env.$("context").value, "131072");
+  assert.equal(env.window.document.querySelector('[data-provider-option="--dfly-draft-tokens"]').value, "5");
+
+  env.$("clear-settings").click();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+
+  assert.equal(env.$("model_family").value, env.initial.defaults.model_family);
+  assert.equal(env.$("models_dir").value, env.initial.defaults.models_dir);
+  assert.equal(env.$("model").value, "");
+  assert.equal(env.$("dflash_model").value, "");
+  assert.equal(env.$("mmproj").value, "");
+  assert.equal(env.$("speculative").value, "off");
+  assert.equal(env.$("context").value, String(env.initial.defaults.context));
+  assert.equal(env.$("host").value, env.initial.defaults.host);
+  assert.equal(env.$("port").value, String(env.initial.defaults.port));
+  assert.equal(env.$("cache_ram_off").checked, false);
+  assert.equal(env.$("cache_disk").checked, false);
+  assert.equal(env.$("served_model_name").value, env.initial.defaults.served_model_name);
+  assert.equal(env.window.document.querySelector('[data-provider-option="--dfly-draft-tokens"]').value, "");
+  assert.equal(env.$("saved-state").textContent, "Unsaved changes");
+  assert.match(env.$("notice").textContent, /Settings cleared to defaults/);
+  assert.ok(requests.every((url) => ["/api/settings", "/api/status", "/api/preview"].includes(url)));
+
+  const { setLanguage } = await env.use("i18n.js");
+  setLanguage("zh-CN");
+  assert.equal(env.$("clear-settings").textContent, "全部清除");
+  assert.match(env.$("notice").textContent, /设置已恢复为默认值/);
+});

@@ -1,20 +1,50 @@
 import { text } from "./i18n.js";
 import { $, api } from "./api.js";
 
+function cleanPath(value) {
+  let trimmed = (value || "").trim();
+  if (trimmed.length >= 2 && trimmed[0] === trimmed.at(-1) && (trimmed[0] === '"' || trimmed[0] === "'")) {
+    trimmed = trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+function parentOf(value) {
+  const cleaned = cleanPath(value);
+  if (!cleaned) return "";
+  const normalized = /^[a-z]:[\\/]*$/i.test(cleaned) || /^[\\/]+$/.test(cleaned)
+    ? cleaned
+    : cleaned.replace(/[\\/]+$/, "");
+  let parent = normalized.replace(/[\\/][^\\/]*$/, "");
+  if (/^[a-z]:$/i.test(parent)) parent += "\\";
+  else if (!parent && normalized.startsWith("/")) parent = "/";
+  return parent && parent !== normalized ? parent : "";
+}
+
+function uniquePaths(paths) {
+  const result = [];
+  for (const candidate of paths) {
+    const cleaned = cleanPath(candidate);
+    if (cleaned && !result.includes(cleaned)) result.push(cleaned);
+  }
+  return result;
+}
+
 export function initFilePicker(homeFolder) {
   let pickerTarget, pickerKind, listing, browseVersion = 0;
 
-  async function browse(path, fallback = "") {
+  async function browse(path, fallbacks = []) {
     const version = ++browseVersion;
+    listing = null;
+    $("picker-filter").value = "";
     text($("picker-error"), "");
     text($("picker-entries"), "Loading folder…");
     $("select-folder").disabled = true;
     try {
       const result = await api(`browse?${new URLSearchParams({ path, kind: pickerKind })}`);
-      if (version !== browseVersion) return;
+      if (version !== browseVersion) return false;
       listing = result;
       $("picker-path").value = listing.path;
-      $("picker-filter").value = "";
       $("picker-roots").replaceChildren(...listing.roots.map((root, index) => {
         const button = document.createElement("button");
         button.type = "button"; if (index === 0) text(button, "Home"); else button.textContent = root;
@@ -23,12 +53,15 @@ export function initFilePicker(homeFolder) {
       }));
       $("select-folder").disabled = false;
       renderFiles();
+      return true;
     } catch (error) {
-      if (version !== browseVersion) return;
-      if (fallback && fallback !== path) return browse(fallback);
+      if (version !== browseVersion) return false;
+      const nextIndex = fallbacks.findIndex((candidate) => candidate && candidate !== path);
+      if (nextIndex !== -1) return browse(fallbacks[nextIndex], fallbacks.slice(nextIndex + 1));
       listing = null;
       text($("picker-entries"), "");
       text($("picker-error"), error.message);
+      return false;
     }
   }
 
@@ -41,55 +74,72 @@ export function initFilePicker(homeFolder) {
   }
 
   function renderFiles() {
+    if (!listing) return;
     const filter = $("picker-filter").value.toLocaleLowerCase();
-    const entries = listing?.entries.filter((entry) => entry.name.toLocaleLowerCase().includes(filter)) || [];
+    const entries = listing.entries.filter((entry) => entry.name.toLocaleLowerCase().includes(filter));
     delete $("picker-entries").dataset.i18n;
     $("picker-entries").replaceChildren(...entries.map((entry) => {
-      const button = document.createElement("button"); button.type = "button";
+      const previewOnly = !entry.directory && pickerKind === "models_folder";
+      const row = document.createElement(previewOnly ? "div" : "button");
+      if (previewOnly) row.className = "file-preview";
+      else row.type = "button";
       const icon = document.createElement("span"); icon.className = "file-icon";
       text(icon, entry.directory ? "DIR"
-        : pickerKind === "gguf" || (pickerKind === "dflash" && entry.name.toLowerCase().endsWith(".gguf")) ? "GGUF"
+        : pickerKind === "gguf" || pickerKind === "models_folder"
+          || (pickerKind === "dflash" && entry.name.toLowerCase().endsWith(".gguf")) ? "GGUF"
         : pickerKind === "executable" ? "EXE" : "FILE");
       const name = document.createElement("span"); name.textContent = entry.name;
-      button.append(icon, name);
+      row.append(icon, name);
       if (!entry.directory && entry.shards > 1) {
         const shards = document.createElement("small"); text(shards, "{count} shards", { count: entry.shards });
-        button.append(shards);
+        row.append(shards);
       }
-      button.addEventListener("click", () => entry.directory ? browse(entry.path) : choose(entry.path));
-      return button;
+      if (!previewOnly) {
+        row.addEventListener("click", () => entry.directory ? browse(entry.path) : choose(entry.path));
+      }
+      return row;
     }));
-    if (!entries.length) text($("picker-entries"), "No matching files or folders.");
+    if (!entries.length) {
+      const emptyMessage = filter ? "No matching files or folders."
+        : pickerKind === "models_folder" ? "No GGUF files or subfolders in this folder."
+        : pickerKind === "folder" ? "No subfolders in this folder."
+        : "No matching files or folders.";
+      text($("picker-entries"), emptyMessage);
+    }
   }
 
   document.addEventListener("click", (event) => {
     const button = event.target?.closest?.("[data-browse]");
     if (!button) return;
     pickerTarget = button.dataset.browse; pickerKind = button.dataset.kind;
-    const defaultTitle = pickerKind === "folder" ? "Choose a folder"
+    const defaultTitle = pickerKind === "folder" || pickerKind === "models_folder" ? "Choose a folder"
       : pickerKind === "path" || pickerKind === "dflash" ? "Choose a file or folder" : "Choose a file";
     text($("picker-title"), button.getAttribute("data-i18n-aria-label") || button.getAttribute("aria-label") || defaultTitle);
-    $("select-folder").hidden = pickerKind !== "folder" && pickerKind !== "path" && pickerKind !== "dflash";
+    const hint = $("picker-hint");
+    if (hint) {
+      text(hint, pickerKind === "models_folder"
+        ? "GGUF files are shown for reference. Click Use this folder to select this folder."
+        : pickerKind === "folder" ? "Open a folder and click Use this folder to select it."
+        : "Split models appear once, using their first shard.");
+    }
+    $("select-folder").hidden = !["folder", "models_folder", "path", "dflash"].includes(pickerKind);
     $("picker-roots").replaceChildren();
     const homeButton = document.createElement("button");
     homeButton.type = "button"; text(homeButton, "Home");
     homeButton.addEventListener("click", () => browse(homeFolder));
     $("picker-roots").append(homeButton);
     $("file-dialog").showModal();
-    const current = $(pickerTarget)?.value || "";
-    let parent = current.replace(/[\\/][^\\/]*$/, "");
-    if (/^[a-z]:$/i.test(parent)) parent += "\\";
-    const modelsDir = $("models_dir").value;
-    if (pickerKind === "folder") {
-      browse(current || modelsDir);
-    } else if (pickerKind === "path" || pickerKind === "dflash") {
-      const fallback = current && parent !== current ? parent : modelsDir;
-      browse(current || modelsDir, fallback);
-    } else {
-      const path = current && parent !== current ? parent : modelsDir;
-      if (pickerTarget === "model" && modelsDir) browse(modelsDir, path);
-      else browse(path);
-    }
+    const current = cleanPath($(pickerTarget)?.value || "");
+    const parent = parentOf(current);
+    const modelsDir = cleanPath($("models_dir").value || "");
+    const candidates = pickerKind === "models_folder"
+      ? uniquePaths([current, parent, homeFolder])
+      : pickerKind === "folder" || pickerKind === "path" || pickerKind === "dflash"
+        ? uniquePaths([current, parent, modelsDir, homeFolder])
+        : pickerTarget === "model"
+          ? uniquePaths([modelsDir, parent, homeFolder])
+          : uniquePaths([parent, modelsDir, homeFolder]);
+    browse(candidates[0] || "", candidates.slice(1));
   });
   $("close-picker").addEventListener("click", () => $("file-dialog").close());
   $("file-dialog").addEventListener("close", () => { ++browseVersion; });
@@ -97,6 +147,13 @@ export function initFilePicker(homeFolder) {
   $("picker-up").addEventListener("click", () => { if (listing) browse(listing.parent); });
   $("picker-go").addEventListener("click", () => browse($("picker-path").value));
   $("picker-path").addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); browse(event.target.value); } });
-  $("select-folder").addEventListener("click", () => { if (listing) choose(listing.path); });
+  $("select-folder").addEventListener("click", async () => {
+    const typed = cleanPath($("picker-path").value);
+    if (listing && (!typed || typed === listing.path)) {
+      choose(listing.path);
+      return;
+    }
+    if (typed && await browse(typed) && listing) choose(listing.path);
+  });
 
 }

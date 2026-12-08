@@ -75,11 +75,15 @@ class ServerTest(unittest.TestCase):
         client = app.test_client()
         token = re.search(r'name="gufo-token" content="([^"]+)"', client.get("/").text)[1]
         self.assertEqual(client.get("/api/settings", headers={"X-Gufo-Token": token}).json["settings"], settings)
+        self.assertEqual(client.get("/api/settings", headers={"X-Gufo-Token": token}).json["defaults"], DEFAULTS)
         preview = self.client.post("/api/preview", json=settings, headers=self.headers)
         self.assertIn("--context 8192", preview.json["command"])
         (self.root / "model.gguf").touch()
         files = self.client.get("/api/browse", query_string={"path": str(self.root)}, headers=self.headers)
         self.assertEqual(files.json["entries"][0]["name"], "model.gguf")
+        folder_files = self.client.get("/api/browse", query_string={"path": str(self.root), "kind": "models_folder"},
+                                       headers=self.headers)
+        self.assertEqual(folder_files.json["entries"][0]["name"], "model.gguf")
         invalid = self.save(settings | {"temperature": None})
         self.assertEqual(invalid.status_code, 400)
         self.assertEqual(self.client.post("/api/presets", data="x" * 40000,

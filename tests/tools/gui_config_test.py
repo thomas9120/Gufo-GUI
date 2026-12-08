@@ -228,6 +228,15 @@ class ConfigTest(unittest.TestCase):
             self.assertEqual(dflash_result["entries"][2]["shards"], 1)
             self.assertEqual([entry["name"] for entry in browse_directory(directory, "executable")["entries"]],
                              ["subfolder", "gufo.exe"])
+            models_folder_result = browse_directory(directory, "models_folder")
+            self.assertEqual([entry["name"] for entry in models_folder_result["entries"]],
+                             ["subfolder", "model-00001-of-00002.gguf", "mtp.gguf"])
+            self.assertEqual(models_folder_result["entries"][1]["shards"], 2)
+            leaf = root / "subfolder"
+            (leaf / "leaf-model.gguf").touch()
+            self.assertEqual([entry["name"] for entry in browse_directory(f' "{leaf}" ', "models_folder")["entries"]],
+                             ["leaf-model.gguf"])
+            self.assertEqual(browse_directory(str(leaf), "folder")["entries"], [])
             with self.assertRaises(ValueError):
                 browse_directory("relative")
 

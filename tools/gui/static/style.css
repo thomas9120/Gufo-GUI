@@ -234,7 +234,8 @@ dialog::backdrop { background: var(--backdrop); backdrop-filter: blur(3px); }
 #picker-filter { margin-top: 12px; }
 .picker-error { color: var(--error); font-size: 12px; }
 .file-list { height: 300px; overflow-y: auto; border-block: 1px solid var(--line); }
-.file-list button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px; border: 0; border-bottom: 1px solid var(--row-line); border-radius: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; font-size: 12px; font-weight: 400; }
+.file-list button, .file-list .file-preview { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px; border: 0; border-bottom: 1px solid var(--row-line); border-radius: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; font-size: 12px; font-weight: 400; }
+.file-list .file-preview { color: var(--muted); cursor: default; }
 .file-icon { color: var(--file-icon-ink); font-size: 10px; background: var(--file-icon); padding: 2px 5px; border-radius: 3px; flex-shrink: 0; }
 .file-list small { color: var(--muted); margin-left: auto; white-space: nowrap; }
 .dialog-footer { display: flex; justify-content: space-between; align-items: center; gap: 20px; margin-top: 14px; }

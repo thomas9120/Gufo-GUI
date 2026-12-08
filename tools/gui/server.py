@@ -22,7 +22,7 @@ from launcher_process import ProcessManager
 from models import MODEL_FAMILIES, SPECULATIVE_MODES
 from presets import (change_preset, export_presets, find_preset, import_presets, load_document,
                      new_document, resolved_settings, save_document)
-from settings import ROOT, settings_path, validate_settings
+from settings import DEFAULTS, ROOT, settings_path, validate_settings
 
 
 # A backup of 100 presets exceeds the small default request limit.
@@ -91,7 +91,7 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
     def settings():
         with action_lock:
             current = resolved_settings(document)
-            return jsonify(document=document, settings=current,
+            return jsonify(document=document, settings=current, defaults=DEFAULTS,
                            families=MODEL_FAMILIES, modes=SPECULATIVE_MODES,
                            extensions=inspect_executable(current["executable"]),
                            path=str(config_path), warning=load_error,

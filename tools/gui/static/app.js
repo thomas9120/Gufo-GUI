@@ -9,7 +9,7 @@ import { createExtensionsDialog } from "./extensions-dialog.js";
 
 initLanguage();
 
-let form, presets, extensionsDialog, busy = false, closed = false;
+let form, presets, extensionsDialog, defaultSettings, busy = false, closed = false;
 let previewTimer, previewVersion = 0, copiedTimer;
 let extensionsTimer, extensionsVersion = 0, inspectedExecutable = null, extensionInfo = null;
 const runtime = createRuntime(updateControls);
@@ -18,6 +18,7 @@ function updateControls() {
   const state = runtime.state;
   const active = state.pid != null || ["loading", "ready", "stopping"].includes(state.state);
   $("settings-form").inert = !form || busy || closed;
+  $("clear-settings").disabled = !form || busy || closed;
   $("start-button").disabled = !form || busy || active || closed;
   $("stop-button").disabled = busy || !active || state.state === "stopping" || closed;
   $("exit-button").disabled = busy || closed;
@@ -88,6 +89,12 @@ $("settings-form").addEventListener("submit", (event) => {
   event.preventDefault();
   action(async () => runtime.render(await api("start", { settings: form.values(), preset_id: presets.id })));
 });
+$("clear-settings").addEventListener("click", () => {
+  if (!form || !defaultSettings || busy || closed) return;
+  form.apply(defaultSettings);
+  edited();
+  notice("Settings cleared to defaults. Saved presets and the running server are unchanged.", true);
+});
 $("stop-button").addEventListener("click", () => action(async () => {
   if (await confirmBusyAction(runtime.state, "stop")) runtime.render(await api("stop", {}));
 }));
@@ -118,6 +125,7 @@ updateControls();
 (async () => {
   try {
     const result = await api("settings");
+    defaultSettings = result.defaults || result.settings;
     inspectedExecutable = result.settings.executable;
     extensionInfo = result.extensions;
     form = createSettingsForm(result.settings, result.families, result.modes, edited, result.extensions);
