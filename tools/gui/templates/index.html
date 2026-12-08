@@ -37,7 +37,7 @@
           <select id="model_family" name="model_family"></select>
           <p id="family-hint" class="hint"></p>
           <label for="models_dir" data-i18n="Models folder">Models folder</label>
-          <div class="path-row"><input id="models_dir" name="models_dir" type="text" spellcheck="false"><button type="button" data-browse="models_dir" data-kind="folder" data-i18n="Browse">Browse</button></div>
+          <div class="path-row"><input id="models_dir" name="models_dir" type="text" spellcheck="false"><button type="button" data-browse="models_dir" data-kind="models_folder" aria-label="Choose models folder" data-i18n="Browse" data-i18n-aria-label="Choose models folder">Browse</button></div>
           <p class="hint" data-i18n="Use your existing library. Files stay where they are.">Use your existing library. Files stay where they are.</p>
           <label for="model"><span class="i18n-text" data-i18n="Main model">Main model</span> <span class="tag">GGUF</span></label>
           <div class="path-row"><input id="model" name="model" type="text" spellcheck="false" placeholder="Choose a model or its first shard" data-i18n-placeholder="Choose a model or its first shard"><button type="button" data-browse="model" data-kind="gguf" aria-label="Choose main model" data-i18n="Choose" data-i18n-aria-label="Choose main model">Choose</button></div>
@@ -138,7 +138,7 @@
       </details>
       <section class="launch-bar" aria-label="Launch controls" data-i18n-aria-label="Launch controls">
         <div class="save-state"><span id="saved-state" data-i18n="Loading settings…">Loading settings…</span><small id="next-launch-note" data-i18n="Changes apply to the next launch.">Changes apply to the next launch.</small></div>
-        <div class="actions"><button type="button" id="stop-button" class="stop" disabled data-i18n="Stop">Stop</button><button type="submit" id="start-button" class="primary" disabled><span class="i18n-text" data-i18n="Start Gufo">Start Gufo</span> <span aria-hidden="true">↗</span></button></div>
+        <div class="actions"><button type="button" id="clear-settings" class="quiet" disabled data-i18n="Clear all">Clear all</button><button type="button" id="stop-button" class="stop" disabled data-i18n="Stop">Stop</button><button type="submit" id="start-button" class="primary" disabled><span class="i18n-text" data-i18n="Start Gufo">Start Gufo</span> <span aria-hidden="true">↗</span></button></div>
       </section>
     </form>
     <section class="card runtime" aria-labelledby="runtime-heading">
@@ -178,7 +178,7 @@
     <input id="picker-filter" type="search" placeholder="Filter this folder…" aria-label="Filter files" data-i18n-placeholder="Filter this folder…" data-i18n-aria-label="Filter files">
     <p id="picker-error" role="alert" class="picker-error"></p>
     <div id="picker-entries" class="file-list"></div>
-    <div class="dialog-footer"><p class="hint" data-i18n="Split models appear once, using their first shard.">Split models appear once, using their first shard.</p><button type="button" id="select-folder" class="primary" hidden data-i18n="Use this folder">Use this folder</button></div>
+    <div class="dialog-footer"><p id="picker-hint" class="hint" data-i18n="Split models appear once, using their first shard.">Split models appear once, using their first shard.</p><button type="button" id="select-folder" class="primary" hidden data-i18n="Use this folder">Use this folder</button></div>
   </dialog>
 </body>
 </html>
