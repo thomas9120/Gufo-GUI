@@ -33,7 +33,10 @@ class FakeInstaller:
         self.execute_calls = []
         self.gui_update_eligible = True
         self.gui_revision = "abc1234"
+        self.gui_remote_revision = "def5678"
+        self.gui_check_error = ""
         self.gui_update_changed = True
+        self.gui_update_calls = []
         self.block_execute = None
         self.execute_exit_code = 0
 
@@ -58,6 +61,27 @@ class FakeInstaller:
         if not self.gui_update_eligible:
             raise RuntimeError("GUI updates require main.")
         return self.gui_revision
+
+    def check_gui_update(self):
+        if not self.gui_update_eligible:
+            raise RuntimeError("GUI updates require main.")
+        if self.gui_check_error:
+            raise RuntimeError(self.gui_check_error)
+        up_to_date = not self.gui_update_changed
+        remote = self.gui_revision if up_to_date else self.gui_remote_revision
+        return {
+            "eligible": True,
+            "revision": self.gui_revision,
+            "local_commit": self.gui_revision.ljust(40, "0"),
+            "remote_revision": remote,
+            "remote_commit": remote.ljust(40, "0"),
+            "status": "up_to_date" if up_to_date else "update_available",
+            "update_available": not up_to_date,
+            "up_to_date": up_to_date,
+            "ahead": False,
+            "repository": installer_core.GUI_REPOSITORY,
+            "branch": "main",
+        }
 
     def gui_update_status(self):
         if self.gui_update_eligible:
@@ -101,7 +125,8 @@ class FakeInstaller:
             on_line('GUFO_EVENT {"schema":1,"phase":"complete"}')
         return self.execute_exit_code
 
-    def update_gui(self, on_line=print, runner=None):
+    def update_gui(self, on_line=print, runner=None, managed_restart=False):
+        self.gui_update_calls.append({"managed_restart": managed_restart})
         self.last_log = self.root / "build/installer-logs/update-gui-test.log"
         self.last_log.parent.mkdir(parents=True, exist_ok=True)
         self.last_log.write_text("Fast-forward ok\n", encoding="utf-8")
@@ -156,7 +181,8 @@ class GuiSetupTest(unittest.TestCase):
 
     def test_setup_routes_require_token_and_origin(self):
         for method, path in (("get", "/api/setup/status"), ("get", "/api/setup/job"),
-                             ("get", "/api/setup/logs"), ("post", "/api/setup/options"),
+                             ("get", "/api/setup/logs"), ("post", "/api/setup/gui-check"),
+                             ("post", "/api/setup/options"),
                              ("post", "/api/setup/plan"), ("post", "/api/setup/execute"),
                              ("post", "/api/setup/cancel")):
             for headers in ({}, self.headers | {"Origin": "https://evil.example"}, {"X-Gufo-Token": "wrong"}):
@@ -277,17 +303,41 @@ class GuiSetupTest(unittest.TestCase):
 
     def test_gui_update_triggers_managed_restart_when_changed(self):
         with patch.dict(os.environ, {"GUFO_LAUNCHER_MANAGED": "1"}):
+            check = self.client.post("/api/setup/gui-check", json={}, headers=self.headers)
+            self.assertEqual(check.status_code, 200)
+            self.assertTrue(check.json["update_available"])
+            self.assertEqual(check.json["remote_revision"], "def5678")
+
             plan = self.client.post("/api/setup/plan", json={"action": "update-gui"}, headers=self.headers)
             self.assertEqual(plan.status_code, 200)
             self.assertEqual(plan.json["state"], "plan_ready")
             self.assertTrue(plan.json["plan"]["managedRestart"])
+            self.assertTrue(plan.json["plan"]["updateAvailable"])
+            self.assertEqual(plan.json["plan"]["remoteRevision"], "def5678")
 
             exec_resp = self.client.post("/api/setup/execute", json={"action": "update-gui", "confirmed": True},
                                          headers=self.headers)
             self.assertEqual(exec_resp.status_code, 200)
             restarting = wait_for_state(self.client, self.headers, {"restarting"})
             self.assertTrue(restarting["gui_update_changed"])
+            self.assertEqual(self.fake_installer.gui_update_calls[-1]["managed_restart"], True)
             self.assertTrue(self.restart_called.wait(timeout=2.5))
+
+    def test_gui_update_check_and_plan_handle_errors_cleanly(self):
+        self.fake_installer.gui_check_error = "network unreachable"
+        err = self.client.post("/api/setup/gui-check", json={}, headers=self.headers)
+        self.assertEqual(err.status_code, 400)
+        self.assertIn("network unreachable", err.json["error"])
+
+        plan = self.client.post("/api/setup/plan", json={"action": "update-gui"}, headers=self.headers)
+        self.assertEqual(plan.status_code, 200)
+        self.assertEqual(plan.json["plan"]["checkError"], "network unreachable")
+        self.assertIsNone(plan.json["plan"]["updateAvailable"])
+
+        self.fake_installer.gui_update_eligible = False
+        blocked = self.client.post("/api/setup/plan", json={"action": "update-gui"}, headers=self.headers)
+        self.assertEqual(blocked.status_code, 400)
+        self.assertIn("require main", blocked.json["error"])
 
     def test_logs_endpoint_reads_tail_and_blocks_path_traversal(self):
         logs_dir = self.root / "build/installer-logs"

@@ -1322,3 +1322,108 @@ test("?view=setup opens directly on Setup, polls cursor logs, progresses phases,
   assert.equal(env.$("nav-setup").textContent, "安装与更新");
   assert.equal(env.$("setup-complete-title").textContent, "安装已完成。");
 });
+
+test("Setup checks for Gufo-GUI updates, previews target revision, and translates to zh-CN", async (t) => {
+  const env = await setup(t, "en");
+  env.window.history.replaceState(null, "", "/?view=setup");
+  let checkCount = 0;
+
+  env.window.fetch = async (url, options) => {
+    const body = options?.body ? JSON.parse(options.body) : null;
+    if (url === "/api/settings") return { ok: true, json: async () => structuredClone(env.initial) };
+    if (url === "/api/status") return { ok: true, json: async () => ({ state: "stopped", logs: [], pid: null }) };
+    if (url === "/api/preview") return { ok: true, json: async () => ({ command: "gufo" }) };
+    if (url === "/api/setup/status") {
+      return {
+        ok: true,
+        json: async () => ({
+          platform: { system: "Windows", machine: "AMD64", windows: true },
+          defaults: { repository: "https://github.com/gufo-org/gufo.git", branch: "main", jobs: 4 },
+          options: { gufo_path: "", gufo_repo: "", gufo_branch: "", rocm: "", vcpkg: "", jobs: 4, extension_dirs: [] },
+          engine: {
+            path: "C:\\Gufo-GUI\\gufo", exists: true, revision: "1111111", branch: "main", dirty: false, error: "",
+            executable: "C:\\Gufo-GUI\\gufo\\build\\windows-release\\gufo.exe", executable_exists: true,
+            repository: "https://github.com/gufo-org/gufo.git", configured_branch: "main", is_official: true,
+          },
+          gui_update: { eligible: true, revision: "abc1234", reason: "" },
+          managed_restart: true,
+          phases: { inspect: "Inspect machine and tools", complete: "Finish" },
+          latest_log: "",
+          job: {
+            id: 0, state: "idle", action: "", phase: "", phase_label: "",
+            completed_phases: [], plan: null, planned_action: "", error: "",
+            exit_code: null, elapsed_seconds: 0, log_path: "", built_executable: "",
+            gui_update_changed: false, managed_restart: true, lines: [], next_cursor: 0, truncated: false,
+          },
+        }),
+      };
+    }
+    if (url === "/api/setup/gui-check") {
+      checkCount += 1;
+      return {
+        ok: true,
+        json: async () => ({
+          eligible: true,
+          revision: "abc1234",
+          remote_revision: "def5678",
+          status: "update_available",
+          update_available: true,
+          up_to_date: false,
+          ahead: false,
+        }),
+      };
+    }
+    if (url === "/api/setup/plan" && body?.action === "update-gui") {
+      return {
+        ok: true,
+        json: async () => ({
+          id: 1, state: "plan_ready", action: "update-gui", planned_action: "update-gui",
+          phase: "", phase_label: "", completed_phases: [], error: "", exit_code: null,
+          elapsed_seconds: 0, log_path: "", built_executable: "", gui_update_changed: false,
+          managed_restart: true, lines: [], next_cursor: 0, truncated: false,
+          plan: {
+            schema: 1, action: "update-gui", revision: "abc1234", remoteRevision: "def5678",
+            status: "update_available", updateAvailable: true, upToDate: false, ahead: false,
+            checkError: "", repository: "https://github.com/thomas9120/Gufo-GUI.git",
+            branch: "main", managedRestart: true,
+          },
+        }),
+      };
+    }
+    if (url.startsWith("/api/setup/job")) {
+      return {
+        ok: true,
+        json: async () => ({
+          id: 0, state: "idle", action: "", phase: "", phase_label: "",
+          completed_phases: [], plan: null, planned_action: "", error: "",
+          exit_code: null, elapsed_seconds: 0, log_path: "", built_executable: "",
+          gui_update_changed: false, managed_restart: true, lines: [], next_cursor: 0, truncated: false,
+        }),
+      };
+    }
+    assert.fail(`Unexpected request ${url}`);
+  };
+
+  await env.use("app.js"); await tick(); await tick();
+  assert.equal(env.$("setup-gui-status-badge").hidden, true);
+
+  env.$("setup-check-gui-update").click();
+  await tick(); await tick();
+  assert.equal(checkCount, 1);
+  assert.equal(env.$("setup-gui-status-badge").hidden, false);
+  assert.equal(env.$("setup-gui-status-badge").textContent, "Update available (def5678)");
+  assert.match(env.$("setup-notice").textContent, /abc1234 → def5678/);
+
+  env.$("setup-action-update-gui").click();
+  await tick(); await tick();
+  assert.equal(env.$("setup-review-card").hidden, false);
+  assert.equal(env.$("setup-review-summary").textContent, "Fast-forward Gufo-GUI on main from abc1234 to def5678.");
+  assert.match(env.$("setup-plan-meta").textContent, /Latest revision/);
+  assert.match(env.$("setup-plan-meta").textContent, /def5678/);
+
+  const { setLanguage } = await env.use("i18n.js");
+  setLanguage("zh-CN");
+  assert.equal(env.$("setup-check-gui-update").textContent, "检查界面更新");
+  assert.equal(env.$("setup-gui-status-badge").textContent, "有可用更新（def5678）");
+  assert.equal(env.$("setup-review-summary").textContent, "将 Gufo-GUI 的 main 分支从 abc1234 快进更新至 def5678。");
+});

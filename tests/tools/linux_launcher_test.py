@@ -404,6 +404,60 @@ parse_setup_args --extension-dir "$root/hy4-ext"
 (( ${#extension_dirs[@]} == 1 )) && [[ ${extension_dirs[0]} == "$root/hy4-ext" ]] || fail "Extension dir not parsed"
 ''')
 
+    def test_gui_launcher_update_flag_and_reexec_on_exit_42(self):
+        checkout = self.root / "gui launcher"
+        (checkout / "tools/linux").mkdir(parents=True)
+        (checkout / "tools/installer").mkdir(parents=True)
+        (checkout / "tools/gui").mkdir(parents=True)
+        shutil.copy2(ROOT / "tools/linux/gui.sh", checkout / "tools/linux/gui.sh")
+
+        # 1. --update-gui invokes stdlib tools/installer/main.py without touching build/gui-env.
+        update_log = checkout / "update-args.json"
+        (checkout / "tools/installer/main.py").write_text(
+            "import json, sys\nfrom pathlib import Path\n"
+            f"Path({str(update_log)!r}).write_text(json.dumps(sys.argv[1:]), encoding='utf-8')\n",
+            encoding="utf-8",
+        )
+        result = subprocess.run(
+            ["bash", str(checkout / "tools/linux/gui.sh"), "--update-gui", "--yes", "--python", shutil.which("python3")],
+            cwd=checkout, capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(json.loads(update_log.read_text(encoding="utf-8")), ["--action", "update-gui", "--yes"])
+        self.assertFalse((checkout / "build/gui-env").exists())
+
+        # 2. Exit code 42 re-execs the updated gui.sh from disk with --no-browser.
+        venv_dir = checkout / "build/gui-env"
+        subprocess.run([shutil.which("python3"), "-m", "venv", "--without-pip", str(venv_dir)],
+                       check=True, capture_output=True, timeout=30)
+        site_packages = next((venv_dir / "lib").glob("python*/site-packages"))
+        (site_packages / "flask.py").write_text("", encoding="utf-8")
+        (site_packages / "waitress.py").write_text("", encoding="utf-8")
+        req = checkout / "tools/gui/requirements.txt"
+        req.write_text("# test\n", encoding="utf-8")
+        import hashlib
+        (venv_dir / "gufo-requirements.sha256").write_text(
+            hashlib.sha256(req.read_bytes()).hexdigest() + "\n", encoding="utf-8",
+        )
+        relaunch_log = checkout / "relaunch.txt"
+        replacement_gui = f"#!/usr/bin/env bash\nprintf 'UPDATED|%s\\n' \"$*\" >{shlex.quote(str(relaunch_log))}\nexit 0\n"
+        (checkout / "tools/gui/server.py").write_text(
+            "import os, sys\nfrom pathlib import Path\n"
+            "assert os.environ.get('GUFO_LAUNCHER_MANAGED') == '1'\n"
+            f"Path({str(checkout / 'tools/linux/gui.sh')!r}).write_text({replacement_gui!r}, encoding='utf-8')\n"
+            "sys.exit(42)\n",
+            encoding="utf-8",
+        )
+        result = subprocess.run(
+            ["bash", str(checkout / "tools/linux/gui.sh"), "--port", "8095", "--config", str(checkout / "cfg.json"), "--no-browser"],
+            cwd=checkout, capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(
+            relaunch_log.read_text(encoding="utf-8").strip(),
+            f"UPDATED|--port 8095 --no-browser --config {checkout / 'cfg.json'}",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

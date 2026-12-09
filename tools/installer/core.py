@@ -196,7 +196,7 @@ class Runner:
                         pass
 
     def run(self, command, cwd, on_line=lambda line: None, log=None):
-        environment = os.environ | {"GUFO_INSTALLER_EVENTS": "1", "PYTHONUTF8": "1"}
+        environment = os.environ | {"GUFO_INSTALLER_EVENTS": "1", "PYTHONUTF8": "1", "GIT_TERMINAL_PROMPT": "0"}
         if self._extra_env:
             environment |= self._extra_env
         # PowerShell's inherited module path can belong to a different PS edition.
@@ -351,9 +351,41 @@ class Installer:
             save_options(options, self.root)
             return runner.run(self.command(action, options), self.root, on_line, self.last_log)
 
-    def git(self, *args):
-        result = subprocess.run(["git", "-C", str(self.root), *args], capture_output=True,
-                                text=True, encoding="utf-8", errors="replace", timeout=30)
+    def git_executable(self):
+        found = shutil.which("git")
+        if found:
+            return found
+        state = self.root / "build" / ("windows-setup.json" if self.windows else "linux-setup.json")
+        try:
+            saved = json.loads(state.read_text(encoding="utf-8-sig"))
+            if isinstance(saved, dict):
+                candidate = saved.get("Git")
+                if isinstance(candidate, str) and candidate.strip() and Path(candidate.strip()).is_file():
+                    return candidate.strip()
+        except (OSError, ValueError, TypeError):
+            pass
+        if self.windows:
+            for env_key, fallback in (("ProgramFiles", r"C:\Program Files"),
+                                      ("ProgramFiles(x86)", r"C:\Program Files (x86)")):
+                candidate = Path(os.environ.get(env_key) or fallback) / "Git" / "cmd" / "git.exe"
+                if candidate.is_file():
+                    return str(candidate)
+        return "git"
+
+    def _run_git_raw(self, cwd, *args, timeout=30):
+        popen_kwargs = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+        env = os.environ | {"GIT_TERMINAL_PROMPT": "0"}
+        try:
+            return subprocess.run(
+                [self.git_executable(), "-C", str(cwd), *args],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+                env=env, timeout=timeout, **popen_kwargs,
+            )
+        except FileNotFoundError as error:
+            raise RuntimeError("Git was not found. Install Git or run Install Gufo first.") from error
+
+    def git(self, *args, timeout=30):
+        result = self._run_git_raw(self.root, *args, timeout=timeout)
         if result.returncode:
             raise RuntimeError(result.stderr.strip() or "Git inspection failed.")
         return result.stdout.strip()
@@ -369,6 +401,35 @@ class Installer:
         if self.git("status", "--porcelain", "--untracked-files=all"):
             raise RuntimeError("GUI checkout has local changes or untracked files. Commit, stash, or move them first.")
         return self.git("rev-parse", "--short", "HEAD")
+
+    def check_gui_update(self):
+        local_short = self.gui_update_plan()
+        local_full = self.git("rev-parse", "HEAD").lower()
+        output = self.git("ls-remote", GUI_REPOSITORY, "refs/heads/main", timeout=15)
+        lines = [line.strip() for line in output.splitlines() if line.strip()]
+        parts = lines[0].split() if lines else []
+        if not parts or not re.fullmatch(r"[0-9a-f]{40,64}", parts[0], re.I):
+            raise RuntimeError("Could not read the latest Gufo-GUI revision from GitHub.")
+        remote_full = parts[0].lower()
+        remote_short = remote_full[:max(7, len(local_short))]
+        if local_full == remote_full:
+            status = "up_to_date"
+        else:
+            ancestor = self._run_git_raw(self.root, "merge-base", "--is-ancestor", remote_full, "HEAD", timeout=5)
+            status = "ahead" if ancestor.returncode == 0 else "update_available"
+        return {
+            "eligible": True,
+            "revision": local_short,
+            "local_commit": local_full,
+            "remote_revision": remote_short,
+            "remote_commit": remote_full,
+            "status": status,
+            "update_available": status == "update_available",
+            "up_to_date": status == "up_to_date",
+            "ahead": status == "ahead",
+            "repository": GUI_REPOSITORY,
+            "branch": "main",
+        }
 
     def gui_update_status(self):
         try:
@@ -393,14 +454,8 @@ class Installer:
         dirty = False
         git_error = ""
         if exists:
-            popen_kwargs = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
-
             def run_git(*args):
-                return subprocess.run(
-                    ["git", "-C", str(source), *args],
-                    capture_output=True, text=True, encoding="utf-8", errors="replace",
-                    timeout=3, **popen_kwargs,
-                )
+                return self._run_git_raw(source, *args, timeout=3)
 
             try:
                 rev = run_git("rev-parse", "--short", "HEAD")
@@ -414,7 +469,7 @@ class Installer:
                 st = run_git("status", "--porcelain", "--untracked-files=all")
                 if st.returncode == 0:
                     dirty = bool(st.stdout.strip())
-            except (OSError, subprocess.TimeoutExpired):
+            except (OSError, RuntimeError, subprocess.TimeoutExpired):
                 git_error = "Git unavailable"
         return {
             "path": str(source),
@@ -430,20 +485,24 @@ class Installer:
             "is_official": is_official_repository(options.effective_repo),
         }
 
-    def update_gui(self, on_line=print, runner=None):
+    def update_gui(self, on_line=print, runner=None, managed_restart=False):
         # Called right before managed WebUI restart or from plain CLI.
         with operation_lock(self.root):
             before = self.gui_update_plan()
             active_runner = runner or Runner()
             self.last_log = self.root / "build/installer-logs" / f"update-gui-{datetime.now():%Y%m%d-%H%M%S-%f}.log"
-            code = active_runner.run(["git", "-C", str(self.root), "pull", "--ff-only", "--no-rebase",
+            code = active_runner.run([self.git_executable(), "-C", str(self.root), "pull", "--ff-only", "--no-rebase",
                                       "--no-autostash", GUI_REPOSITORY, "main"],
                                      self.root, on_line, self.last_log)
             if code:
                 raise RuntimeError("GUI update cancelled." if code == 2 else "GUI update failed. Your local changes were not discarded.")
             after = self.git("rev-parse", "--short", "HEAD")
         changed = before != after
-        on_line("GUI updated. Run Gufo Setup again to load the new version." if changed else "Gufo-GUI is already up to date.")
+        if changed:
+            on_line("Gufo-GUI updated. Restarting launcher to load the new version..."
+                    if managed_restart else "Gufo-GUI updated. Restart the launcher to load the new version.")
+        else:
+            on_line("Gufo-GUI is already up to date.")
         return {"before": before, "after": after, "changed": changed}
 
 

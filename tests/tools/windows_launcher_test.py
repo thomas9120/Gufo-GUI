@@ -576,3 +576,64 @@ Assert ((Get-Content -LiteralPath (Join-Path $build 'libomp140.x86_64.dll')) -eq
                                         capture_output=True, text=True, timeout=30)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn(f"VALUE={selected}", result.stdout)
+
+    def test_gui_launcher_update_flag_and_reexec_on_exit_42(self):
+        checkout = self.root / "gui launcher"
+        (checkout / "tools/windows").mkdir(parents=True)
+        (checkout / "tools/installer").mkdir(parents=True)
+        (checkout / "tools/gui").mkdir(parents=True)
+        shutil.copy2(ROOT / "tools/windows/gui.ps1", checkout / "tools/windows/gui.ps1")
+
+        # 1. -UpdateGui invokes stdlib tools/installer/main.py without touching build/gui-env.
+        update_log = checkout / "update-args.json"
+        (checkout / "tools/installer/main.py").write_text(
+            "import json, sys\nfrom pathlib import Path\n"
+            f"Path({str(update_log)!r}).write_text(json.dumps(sys.argv[1:]), encoding='utf-8')\n",
+            encoding="utf-8",
+        )
+        shell = shutil.which("powershell.exe") or shutil.which("pwsh.exe")
+        result = subprocess.run(
+            [shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+             str(checkout / "tools/windows/gui.ps1"), "-UpdateGui", "-Yes", "-Python", sys.executable],
+            cwd=checkout, env=self.environment, capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(json.loads(update_log.read_text(encoding="utf-8")), ["--action", "update-gui", "--yes"])
+        self.assertFalse((checkout / "build/gui-env").exists())
+
+        # 2. Exit code 42 re-invokes the updated gui.ps1 from disk with -NoBrowser -SingleRun.
+        venv_dir = checkout / "build/gui-env"
+        subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(venv_dir)],
+                       check=True, capture_output=True, timeout=30)
+        site_packages = venv_dir / "Lib/site-packages"
+        (site_packages / "flask.py").write_text("", encoding="utf-8")
+        (site_packages / "waitress.py").write_text("", encoding="utf-8")
+        req = checkout / "tools/gui/requirements.txt"
+        req.write_text("# test\n", encoding="utf-8")
+        import hashlib
+        (venv_dir / "gufo-requirements.sha256").write_text(
+            hashlib.sha256(req.read_bytes()).hexdigest().upper(), encoding="utf-8",
+        )
+        relaunch_log = checkout / "relaunch.txt"
+        replacement_gui = (
+            "param([int]$Port, [string]$Config, [switch]$NoBrowser, [switch]$SingleRun, [string]$Python)\n"
+            f"Set-Content -LiteralPath {quote(relaunch_log)} -Value \"UPDATED|$Port|$Config|$NoBrowser|$SingleRun|$Python\"\n"
+            "exit 0\n"
+        )
+        (checkout / "tools/gui/server.py").write_text(
+            "import os, sys\nfrom pathlib import Path\n"
+            "assert os.environ.get('GUFO_LAUNCHER_MANAGED') == '1'\n"
+            f"Path({str(checkout / 'tools/windows/gui.ps1')!r}).write_text({replacement_gui!r}, encoding='utf-8')\n"
+            "sys.exit(42)\n",
+            encoding="utf-8",
+        )
+        result = subprocess.run(
+            [shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+             str(checkout / "tools/windows/gui.ps1"), "-Port", "8095", "-Config", str(checkout / "cfg.json"), "-NoBrowser"],
+            cwd=checkout, env=self.environment, capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(
+            relaunch_log.read_text(encoding="utf-8").strip(),
+            f"UPDATED|8095|{checkout / 'cfg.json'}|True|True|",
+        )

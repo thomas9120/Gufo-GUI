@@ -83,11 +83,16 @@ separately.
   or delete models/presets; it does not clean local changes automatically.
 - **Launch GUI (plain CLI):** run the web launcher (`launch-gui.bat` / `launch-gui.sh`) directly from `tools/installer/main.py --action launch`.
 - **Update GUI:** stop the engine first. A clean `main` checkout with the
-  official GUI origin is required. When launched via `launch-gui.bat` or
-  `launch-gui.sh`, the Setup tab pulls the fast-forward update, refreshes Python
-  dependencies if `requirements.txt` changed, and automatically restarts the
-  local launcher server. Source archives and development branches must be
-  updated manually.
+  official GUI origin is required. Use **Check for GUI updates** in the Setup
+  tab (or `python tools/installer/main.py --action update-gui --check-only`) to
+  check whether a newer commit is available on GitHub. When launched via
+  `launch-gui.bat` or `launch-gui.sh`, the Setup tab pulls the fast-forward
+  update, refreshes Python dependencies if `requirements.txt` changed, and
+  re-launches the updated launcher script automatically. You can also run
+  `.\launch-gui.bat -UpdateGui` (Windows) or `bash launch-gui.sh --update-gui`
+  (Linux) to update Gufo-GUI via the stdlib CLI before starting the web UI
+  (useful for headless runs or recovering from a broken GUI environment). Source
+  archives and development branches must be updated manually.
 - **Settings / logs:** customize the engine source folder, GitHub repository URL
   (`--gufo-repo https://github.com/owner/repo.git`), branch (`--gufo-branch`),
   tool paths, optional compiled-in extension source paths (`--extension-dir` /

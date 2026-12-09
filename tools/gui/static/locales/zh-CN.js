@@ -493,5 +493,20 @@ export const messages = {
   "Wait for the current setup task to finish or cancel it first.": "请等待当前安装任务完成或先取消它。",
   "Wait for the current setup task to finish or cancel it before changing settings.": "修改设置前，请等待当前安装任务完成或先取消它。",
   "Inspect and review the plan before continuing.": "继续前请先检查并确认安装计划。",
-  "Review and confirm the setup plan before continuing.": "继续前请先检查并确认安装计划。"
+  "Review and confirm the setup plan before continuing.": "继续前请先检查并确认安装计划。",
+  "Check for GUI updates": "检查界面更新",
+  "Update available ({revision})": "有可用更新（{revision}）",
+  "Up to date": "已是最新",
+  "Ahead of main": "领先于主分支",
+  "Fast-forward Gufo-GUI on main from {revision} to {remote}.": "将 Gufo-GUI 的 main 分支从 {revision} 快进更新至 {remote}。",
+  "Gufo-GUI is already up to date at revision {revision}.": "Gufo-GUI 已是最新版本（{revision}）。",
+  "Gufo-GUI on main ({revision}) is ahead of upstream ({remote}).": "本地 Gufo-GUI 的 main 分支（{revision}）领先于上游（{remote}）。",
+  "Latest revision": "最新版本",
+  "Could not check GitHub for the latest revision: {detail}": "无法从 GitHub 检查最新版本：{detail}",
+  "Gufo-GUI update available ({local} → {remote}). Click Update Gufo-GUI to review and apply.": "发现 Gufo-GUI 新版本（{local} → {remote}）。点击“更新 Gufo-GUI”查看计划并应用。",
+  "Gufo-GUI is already up to date ({revision}).": "Gufo-GUI 已是最新版本（{revision}）。",
+  "Gufo-GUI main ({local}) is ahead of upstream ({remote}).": "本地 Gufo-GUI 的 main 分支（{local}）领先于上游（{remote}）。",
+  "Invalid GUI update check request.": "界面更新检查请求无效。",
+  "Git was not found. Install Git or run Install Gufo first.": "未找到 Git。请先安装 Git 或运行“安装 Gufo”。",
+  "Could not read the latest Gufo-GUI revision from GitHub.": "无法从 GitHub 获取最新的 Gufo-GUI 版本号。"
 };

@@ -229,6 +229,12 @@ class SetupJobManager:
         installer_core.save_options(options, self.root)
         return self.status()
 
+    def check_gui_update(self):
+        try:
+            return self.installer.check_gui_update()
+        except (RuntimeError, subprocess.SubprocessError) as exc:
+            raise ValueError(str(exc)) from exc
+
     def start_plan(self, action, raw_options=None):
         if action not in _VALID_ACTIONS:
             raise ValueError("Unknown setup action.")
@@ -236,11 +242,27 @@ class SetupJobManager:
             if self.is_running():
                 raise ValueError("Wait for the current setup task to finish or cancel it first.")
         if action == "update-gui":
-            revision = self.installer.gui_update_plan()
+            try:
+                revision = self.installer.gui_update_plan()
+            except (RuntimeError, subprocess.SubprocessError) as exc:
+                raise ValueError(str(exc)) from exc
+            check = None
+            check_error = ""
+            if hasattr(self.installer, "check_gui_update"):
+                try:
+                    check = self.installer.check_gui_update()
+                except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+                    check_error = str(exc)
             plan = {
                 "schema": 1,
                 "action": "update-gui",
-                "revision": revision,
+                "revision": check["revision"] if check else revision,
+                "remoteRevision": check["remote_revision"] if check else "",
+                "status": check["status"] if check else "",
+                "updateAvailable": bool(check["update_available"]) if check else None,
+                "upToDate": bool(check["up_to_date"]) if check else False,
+                "ahead": bool(check["ahead"]) if check else False,
+                "checkError": check_error,
                 "repository": installer_core.GUI_REPOSITORY,
                 "branch": "main",
                 "managedRestart": self.managed_restart_supported(),
@@ -362,12 +384,14 @@ class SetupJobManager:
 
     def _run_gui_update(self, job_id, runner):
         try:
+            managed_restart = self.managed_restart_supported()
             result = self.installer.update_gui(
                 on_line=lambda line: self._append_line(job_id, line),
                 runner=runner,
+                managed_restart=managed_restart,
             )
             changed = bool(result.get("changed"))
-            will_restart = changed and self.managed_restart_supported()
+            will_restart = changed and managed_restart
             with self.lock:
                 if self.job_id == job_id:
                     self.exit_code = 0

@@ -218,6 +218,13 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
     def setup_status():
         return jsonify(setup_mgr.status())
 
+    @app.post("/api/setup/gui-check")
+    def setup_gui_check():
+        payload = request.get_json(silent=True)
+        if payload is not None and (not isinstance(payload, dict) or payload):
+            raise ValueError("Invalid GUI update check request.")
+        return jsonify(setup_mgr.check_gui_update())
+
     @app.post("/api/setup/options")
     def setup_save_options():
         with action_lock:

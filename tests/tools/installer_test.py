@@ -244,8 +244,24 @@ class InstallerTest(unittest.TestCase):
             git(upstream, "add", "README.md")
             git(upstream, "commit", "-m", "update")
             installer = Installer(checkout)
-            installer.update_gui(lambda line: None)
+            before_check = installer.check_gui_update()
+            self.assertEqual(before_check["status"], "update_available")
+            self.assertTrue(before_check["update_available"])
+            self.assertFalse(before_check["up_to_date"])
+            self.assertEqual(before_check["remote_commit"], git(upstream, "rev-parse", "HEAD"))
+
+            messages = []
+            result = installer.update_gui(messages.append, managed_restart=True)
+            self.assertTrue(result["changed"])
+            self.assertTrue(any("Restarting launcher" in line for line in messages))
+            self.assertFalse(any("Run Gufo Setup again" in line for line in messages))
             self.assertEqual(git(checkout, "rev-parse", "HEAD"), git(upstream, "rev-parse", "HEAD"))
+
+            after_check = installer.check_gui_update()
+            self.assertEqual(after_check["status"], "up_to_date")
+            self.assertTrue(after_check["up_to_date"])
+            self.assertFalse(after_check["update_available"])
+
             (checkout / "keep.txt").write_text("local")
             with self.assertRaisesRegex(RuntimeError, "local changes"):
                 installer.update_gui(lambda line: None)
@@ -254,8 +270,37 @@ class InstallerTest(unittest.TestCase):
                 git(checkout, "config", key, value)
             git(checkout, "add", "keep.txt")
             git(checkout, "commit", "-m", "local")
+            ahead_check = installer.check_gui_update()
+            self.assertEqual(ahead_check["status"], "ahead")
+            self.assertTrue(ahead_check["ahead"])
+            self.assertFalse(ahead_check["update_available"])
             before = git(checkout, "rev-parse", "HEAD")
             git(upstream, "commit", "--allow-empty", "-m", "diverge")
             with self.assertRaisesRegex(RuntimeError, "update failed"):
                 installer.update_gui(lambda line: None)
             self.assertEqual(git(checkout, "rev-parse", "HEAD"), before)
+
+    def test_git_executable_falls_back_to_saved_setup_state(self):
+        for windows, state_name in ((True, "windows-setup.json"), (False, "linux-setup.json")):
+            with self.subTest(windows=windows), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                fake_git = root / ("git.exe" if windows else "git")
+                fake_git.write_text("stub", encoding="utf-8")
+                (root / "build").mkdir()
+                (root / "build" / state_name).write_text(json.dumps({"Git": str(fake_git)}), encoding="utf-8")
+                installer = Installer(root, windows=windows)
+                with patch("core.shutil.which", return_value=None):
+                    self.assertEqual(installer.git_executable(), str(fake_git))
+
+    def test_cli_update_gui_check_only_uses_remote_check(self):
+        check_payload = {
+            "eligible": True, "revision": "abc1234", "local_commit": "a" * 40,
+            "remote_revision": "def5678", "remote_commit": "d" * 40,
+            "status": "update_available", "update_available": True,
+            "up_to_date": False, "ahead": False, "repository": GUI_REPOSITORY, "branch": "main",
+        }
+        with patch.object(sys, "argv", ["main.py", "--action", "update-gui", "--check-only"]), \
+             patch("main.Installer.check_gui_update", return_value=check_payload), \
+             patch("main.Installer.update_gui") as update_gui:
+            self.assertEqual(main(), 0)
+            update_gui.assert_not_called()

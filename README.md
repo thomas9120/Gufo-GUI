@@ -95,10 +95,14 @@ Open the **Setup** tab in the web UI and choose:
   untracked files, a different branch, or a divergent history stop the update;
   resolve them in the engine checkout before retrying.
 - **Update Gufo-GUI** — stop the engine first. Requires a clean GUI checkout on
-  `main` with the official GUI origin. When started through `launch-gui.bat` /
-  `launch-gui.sh`, Gufo-GUI pulls the fast-forward update, refreshes Python
-  dependencies if needed, and restarts automatically while reloading your
-  browser tab. Source archives and development branches must be updated
+  `main` with the official GUI origin. Click **Check for GUI updates** to see
+  whether a newer revision is available on GitHub before applying. When started
+  through `launch-gui.bat` / `launch-gui.sh`, Gufo-GUI pulls the fast-forward
+  update, refreshes Python dependencies if needed, and re-launches the updated
+  launcher automatically while reloading your browser tab. If a broken GUI
+  update ever prevents the web UI from starting, run `.\launch-gui.bat -UpdateGui`
+  (Windows) or `bash launch-gui.sh --update-gui` (Linux) to update before the
+  server starts. Source archives and development branches must be updated
   manually; preserve the `gufo` and `build` folders when replacing a source
   download.
 
@@ -174,6 +178,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\windows\setup.ps1 -Guf
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\windows\update.ps1 -Jobs 8
 .\launch-gui.bat -Port 8091 -NoBrowser
 .\launch-gui.bat -Config "D:\AI\launcher.json"
+.\launch-gui.bat -UpdateGui
 ```
 
 ```sh
@@ -184,6 +189,7 @@ bash tools/linux/setup.sh --gufo-path ~/AI/gufo-fork --gufo-repo https://github.
 bash tools/linux/update.sh --jobs 8
 bash launch-gui.sh --port 8091 --no-browser
 bash launch-gui.sh --config ~/AI/launcher.json
+bash launch-gui.sh --update-gui
 ```
 
 Use `--help` with the Linux scripts or `python tools/installer/main.py --help`

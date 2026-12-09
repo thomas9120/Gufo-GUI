@@ -47,8 +47,15 @@ def plain(installer, options, args):
             return 0
         return subprocess.call(installer.command("launch", options), cwd=installer.root)
     if action == "update-gui":
-        revision = installer.gui_update_plan()
-        print(f"Fast-forward Gufo-GUI main from {revision}. Stop the GUI first. Engine and presets are preserved.")
+        check = installer.check_gui_update()
+        revision = check["revision"]
+        if check["up_to_date"]:
+            print(f"Gufo-GUI is already up to date ({revision}).")
+            return 0
+        if check["ahead"]:
+            print(f"Gufo-GUI main ({revision}) is ahead of upstream ({check['remote_revision']}).")
+            return 0
+        print(f"Fast-forward Gufo-GUI main from {revision} to {check['remote_revision']}. Stop the GUI first. Engine and presets are preserved.")
         if args.check_only:
             return 0
         if not args.yes and (not sys.stdin.isatty() or input("Continue? [y/N] ").lower() not in ("y", "yes")):
