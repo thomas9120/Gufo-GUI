@@ -2,9 +2,9 @@ name: GUI checks
 
 on:
   push:
-    paths: ['tools/gui/**', 'tests/tools/gui_*', 'assets/**', '.github/workflows/gui-tests.yml']
+    paths: ['tools/gui/**', 'tools/installer/**', 'tests/tools/gui_*', 'assets/**', '.github/workflows/gui-tests.yml']
   pull_request:
-    paths: ['tools/gui/**', 'tests/tools/gui_*', 'assets/**', '.github/workflows/gui-tests.yml']
+    paths: ['tools/gui/**', 'tools/installer/**', 'tests/tools/gui_*', 'assets/**', '.github/workflows/gui-tests.yml']
   workflow_dispatch:
 
 permissions:

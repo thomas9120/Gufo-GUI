@@ -6,7 +6,7 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/common.sh"
 
 setup_usage() {
   cat <<'EOF'
-Usage: setup-linux.sh [options]
+Usage: tools/linux/setup.sh [options]
   --gufo-path PATH      Separate Gufo checkout folder (default: ./gufo or the saved folder)
   --gufo-repo URL       GitHub HTTPS engine repository URL (default: https://github.com/gufo-org/gufo.git)
   --gufo-branch NAME    Engine Git branch to clone and update (default: main)
@@ -98,7 +98,7 @@ run_linux_setup() {
   require_rocm
   require_engine_toolchains
   if (( ${#missing_system[@]} )) && (( ! ${#package_manager[@]} )); then
-    die "Install the missing tools listed above with your package manager, then rerun setup-linux.sh."
+    die "Install the missing tools listed above with your package manager, then rerun setup (tools/linux/setup.sh)."
   fi
   if (( ! assume_yes )); then
     read -r -p "Continue with this plan? Package installation may ask for your sudo password [y/N] " answer || answer=""
@@ -118,7 +118,7 @@ run_linux_setup() {
     hash -r
     detect_setup_tools "$rocm"
     if (( ${#missing_system[@]} )); then
-      die "Still unavailable after installation: $(join_list "${missing_system[@]}"). Install them manually, then rerun setup-linux.sh."
+      die "Still unavailable after installation: $(join_list "${missing_system[@]}"). Install them manually, then rerun setup (tools/linux/setup.sh)."
     fi
   fi
   save_setup_state

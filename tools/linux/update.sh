@@ -7,7 +7,7 @@ stop_label="Update"
 
 update_usage() {
   cat <<'EOF'
-Usage: update-linux.sh [options]
+Usage: tools/linux/update.sh [options]
   --gufo-path PATH      Separate Gufo checkout folder (default: the folder saved by setup)
   --gufo-repo URL       GitHub HTTPS engine repository URL (default: saved or official gufo-org/gufo)
   --gufo-branch NAME    Engine Git branch to update (default: saved or main)
@@ -49,7 +49,7 @@ run_linux_update() {
   require_engine_toolchains
   [[ -n $rocm_path ]] || missing_system+=("ROCm development files")
   if (( ${#missing_system[@]} )); then
-    die "Build prerequisites are missing ($(join_list "${missing_system[@]}")). Run setup-linux.sh first."
+    die "Build prerequisites are missing ($(join_list "${missing_system[@]}")). Run tools/linux/setup.sh (or Install Gufo in launch-gui.sh) first."
   fi
   assert_engine_stopped
   assert_gufo_source "$git_bin"

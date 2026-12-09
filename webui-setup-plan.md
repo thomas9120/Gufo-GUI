@@ -55,3 +55,8 @@ Tracking plan for folding `Gufo-Setup.cmd` / `gufo-setup.sh` into the local Gufo
 - [x] Add backend unit & HTTP route tests (`tests/tools/gui_setup_test.py`) covering status, options validation (including custom forks), plan→execute gating, mutual exclusion with server/extensions, cursor log polling, cancellation, GUI self-update restart signaling, and log path traversal guards.
 - [x] Add DOM & i18n tests in `tests/tools/gui_dom_test.mjs` covering the Launcher "Install Gufo" banner, view switching, `?view=setup`, custom fork settings & warning, plan review rendering, live phase/log polling, and `zh-CN` coverage.
 - [x] Run full Python test suite (`tests/tools/*_test.py`) and Node DOM test suite (`tests/tools/gui_dom_test.mjs`) and verify everything passes cleanly.
+
+### Phase 5: Retire Legacy Root Scripts & Textual TUI
+- [x] Remove root setup/update wrappers (`Gufo-Setup.cmd`, `gufo-setup.sh`, `setup-windows.bat`, `setup-linux.sh`, `update-windows.bat`, `update-linux.sh`), leaving `launch-gui.bat` / `launch-gui.sh` as the sole root entry points.
+- [x] Remove Textual TUI files (`tools/installer/tui.py`, `theme.tcss`, `bootstrap.py`, `bootstrap.ps1`, `requirements.txt`) while retaining stdlib-only `tools/installer/core.py` and `tools/installer/main.py` for WebUI + headless CLI.
+- [x] Update platform script hints, CI workflows, launcher/installer tests, and documentation (`README.md`, `tools/gui/README.md`, `tools/installer/README.md`).

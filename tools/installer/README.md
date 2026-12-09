@@ -1,29 +1,26 @@
 # Gufo Setup
 
-A shared Windows/Linux terminal installer inspired by the original
-`older-gui/Gufo-Setup.cmd` and its PowerShell interface. It manages the official
-Gufo engine in a separate checkout and prepares this repository's web GUI.
+Shared Windows/Linux installer core powering the **Setup** tab inside the local
+Gufo WebUI as well as a zero-dependency plain CLI for headless and automated
+runs. It manages the Gufo engine (official `gufo-org/gufo` or a custom GitHub
+fork) in a separate checkout.
 
-From a complete source checkout or extracted source archive:
+For interactive setup, run the launcher and open the **Setup** tab (or pass
+`-OpenSetup` / `--open-setup` to jump straight there):
 
 ```powershell
-.\Gufo-Setup.cmd
+.\launch-gui.bat -OpenSetup
 ```
 
 ```sh
-bash gufo-setup.sh
+bash launch-gui.sh --open-setup
 ```
 
 Windows can install missing Python through WinGet after asking. Linux requires
-64-bit Python 3.10+ with venv support (`python3-venv` on Debian/Ubuntu).
-The bootstrap installs the pinned Textual dependency into `build/installer-env`.
-It does not install anything into system Python. These launchers require the
-repository files beside them; they are not standalone release downloaders.
-
-Use arrow keys and Enter in the menu, Tab between controls, F2 for settings,
-Escape to go back, and Q or Ctrl+C to quit. Review defaults to the Back button;
-installation starts only after choosing Continue. Small terminals can scroll.
-The green, amber, and cream theme follows the older installer.
+64-bit Python 3.10+ with venv support (`python3-venv` on Debian/Ubuntu) for the
+web UI; the plain CLI (`tools/installer/main.py`) uses only the Python standard
+library and needs no virtual environment. These scripts require the repository
+files beside them; they are not standalone release downloaders.
 
 ## Platform prerequisites
 
@@ -84,50 +81,53 @@ separately.
 - **Repair:** rerun setup against the existing revision, reusing downloads and
   build outputs. Missing GUI environments are recreated. It does not pull source
   or delete models/presets; it does not clean local changes automatically.
-- **Launch GUI:** close the TUI and run the existing web launcher in the terminal.
-- **Update GUI:** stop the web GUI first. A clean main checkout with the official
-  GUI origin is required. After review, the TUI closes and external Git performs
-  a fast-forward update. Run Setup again to load updated dependencies and code.
-  Source archives and development branches must be updated manually.
-- **Settings / logs:** customize the engine folder, GitHub repository URL
+- **Launch GUI (plain CLI):** run the web launcher (`launch-gui.bat` / `launch-gui.sh`) directly from `tools/installer/main.py --action launch`.
+- **Update GUI:** stop the engine first. A clean `main` checkout with the
+  official GUI origin is required. When launched via `launch-gui.bat` or
+  `launch-gui.sh`, the Setup tab pulls the fast-forward update, refreshes Python
+  dependencies if `requirements.txt` changed, and automatically restarts the
+  local launcher server. Source archives and development branches must be
+  updated manually.
+- **Settings / logs:** customize the engine source folder, GitHub repository URL
   (`--gufo-repo https://github.com/owner/repo.git`), branch (`--gufo-branch`),
   tool paths, optional compiled-in extension source paths (`--extension-dir` /
-  `-DGUFO_EXTENSION_DIRS`), and build jobs; read the tail of the most recent
-  installer log. Full logs live in `build/installer-logs`.
+  `-DGUFO_EXTENSION_DIRS`), and build jobs; inspect recent installer logs under
+  `build/installer-logs`.
 
-Linux authenticates sudo in the terminal before package installation, then uses
-`sudo -n` in the worker so a hidden password prompt cannot hang the TUI. If sudo
-credentials expire during a long run, authenticate and retry. ROCm and graphics
-drivers must be installed separately on Linux. Continuing a Windows package plan
-accepts WinGet source and package agreements; installers may display UAC dialogs.
+On Linux, the WebUI Setup tab offers desktop Polkit authentication (`pkexec`) or
+a copyable `sudo` command; the plain CLI authenticates `sudo` in the terminal
+before package installation and uses `sudo -n` in the worker so a hidden
+password prompt cannot hang. ROCm and graphics drivers must be installed
+separately on Linux. Continuing a Windows package plan accepts WinGet source and
+package agreements; installers may display UAC dialogs.
 
 Cancellation terminates the owned subprocess tree (Windows Job / POSIX process
-group). Packages already installed remain. A lock prevents two new installers
-from executing in the same GUI folder. Do not run the older direct setup/update
-scripts concurrently or point two GUI installations at one engine concurrently.
+group). Packages already installed remain. A lock prevents two installers from
+executing concurrently in the same GUI folder. Do not point two GUI
+installations at one engine concurrently.
 
 ## Plain mode and automation
 
-Plain mode uses only the Python standard library and existing OS scripts:
+`tools/installer/main.py` uses only the Python standard library and the platform
+scripts under `tools/windows/` and `tools/linux/`:
 
 ```powershell
-.\Gufo-Setup.cmd --plain --action install --check-only
-.\Gufo-Setup.cmd --plain --action install --yes --gufo-path "D:\AI\gufo" --jobs 8
-.\Gufo-Setup.cmd --plain --action install --yes --gufo-path "D:\AI\gufo-fork" --gufo-repo "https://github.com/owner/gufo.git" --gufo-branch "dev"
-.\Gufo-Setup.cmd --plain --action update
+python tools\installer\main.py --action install --check-only
+python tools\installer\main.py --action install --yes --gufo-path "D:\AI\gufo" --jobs 8
+python tools\installer\main.py --action install --yes --gufo-path "D:\AI\gufo-fork" --gufo-repo "https://github.com/owner/gufo.git" --gufo-branch "dev"
+python tools\installer\main.py --action update
 ```
 
 ```sh
-bash gufo-setup.sh --plain --action install --check-only
-bash gufo-setup.sh --plain --action install --yes --gufo-path "$HOME/AI/gufo" --jobs 8
-bash gufo-setup.sh --plain --action install --yes --gufo-path "$HOME/AI/gufo-fork" --gufo-repo "https://github.com/owner/gufo.git" --gufo-branch "dev"
-bash gufo-setup.sh --plain --action update
+python3 tools/installer/main.py --action install --check-only
+python3 tools/installer/main.py --action install --yes --gufo-path "$HOME/AI/gufo" --jobs 8
+python3 tools/installer/main.py --action install --yes --gufo-path "$HOME/AI/gufo-fork" --gufo-repo "https://github.com/owner/gufo.git" --gufo-branch "dev"
+python3 tools/installer/main.py --action update
 ```
 
-`--check-only` skips TUI bootstrapping and changes no engine files or setup state.
-Redirected input/output uses plain mode; supply `--action` explicitly. Without
-`--yes`, redirected input never accepts installation automatically. `--yes` does
-not bypass initial Python-install permission or OS elevation requirements.
+`--check-only` changes no engine files or setup state. When input is redirected,
+supply `--action` explicitly; without `--yes`, redirected input never accepts
+installation automatically. `--yes` does not bypass OS elevation requirements.
 
 ## Update and recovery limits
 
@@ -146,15 +146,15 @@ uninstall action that could remove user files.
 
 ## Development
 
-`core.py` has no UI dependencies. `main.py` provides the plain CLI and post-TUI
-handoff; `tui.py` / `theme.tcss` implement the interface. Platform scripts retain
-ownership of package managers and builds. They export schema-1 plans with
-`-CheckOnly -PlanJson PATH` (Windows) / `--check-only --plan-json PATH` (Linux).
-When `GUFO_INSTALLER_EVENTS=1`, they emit `GUFO_EVENT ` followed by a JSON object
-with `schema: 1` and `phase`. Ordinary command output remains log text.
+`core.py` has no UI dependencies and is imported directly by
+`tools/gui/setup_manager.py` as well as `main.py` (the stdlib-only plain CLI).
+Platform scripts retain ownership of package managers and builds. They export
+schema-1 plans with `-CheckOnly -PlanJson PATH` (Windows) / `--check-only
+--plan-json PATH` (Linux). When `GUFO_INSTALLER_EVENTS=1`, they emit
+`GUFO_EVENT ` followed by a JSON object with `schema: 1` and `phase`. Ordinary
+command output remains log text.
 
 ```sh
-python -m pip install -r tools/installer/requirements.txt
 python -m unittest discover -s tests/tools -p installer_test.py -v
 python -m unittest discover -s tests/tools -p '*launcher_test.py' -v
 ```

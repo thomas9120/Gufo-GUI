@@ -24,7 +24,7 @@ $env:HIP_DEVICE_LIB_PATH = "$env:HIP_PATH/lib/llvm/amdgcn/bitcode"
 $vsInstaller = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer"
 $env:PATH = "$vsInstaller;$Rocm\bin;$Rocm\lib\llvm\bin;$env:PATH"
 $env:GUFO_VCVARS = Join-Path $VisualStudio "VC\Auxiliary\Build\vcvars64.bat"
-if (-not (Test-Path -LiteralPath $env:GUFO_VCVARS)) { throw "Visual Studio C++ x64 tools were not found. Run setup-windows.bat first." }
+if (-not (Test-Path -LiteralPath $env:GUFO_VCVARS)) { throw "Visual Studio C++ x64 tools were not found. Run Install Gufo in launch-gui.bat (Setup tab) or tools\windows\setup.ps1 first." }
 $env:GUFO_CMAKE = (Get-Command cmake.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $env:GUFO_NINJA = (Get-Command $Ninja -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $env:GUFO_BUILD_JOBS = "$Jobs"

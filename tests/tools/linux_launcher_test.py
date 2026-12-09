@@ -247,7 +247,7 @@ setup_command() { die 'simulated pull failure'; }
 build_gufo() { fail 'Build continued after failed pull'; }
 reject '*pull failure*' run_linux_update
 detect_setup_tools() { git_bin=/tools/git rocm_path="" missing_system=(); }
-reject '*prerequisites are missing (ROCm*setup-linux.sh*' run_linux_update
+reject '*prerequisites are missing (ROCm*tools/linux/setup.sh*' run_linux_update
 ''', script="update.sh")
 
     def test_build_passes_release_preset_and_rocm_and_propagates_failure(self):
@@ -367,9 +367,7 @@ reject '*prerequisites are missing (ROCm*setup-linux.sh*' run_linux_update
         run_build("export TEST_CREATE_LOOM_BUILD=0\n")
 
     def test_all_entrypoints_work_from_other_directory_and_forward_quoted_paths(self):
-        for wrapper, script, message in (("setup-linux.sh", "setup.sh", "setup stopped"),
-                                         ("update-linux.sh", "update.sh", "update stopped"),
-                                         ("launch-gui.sh", "gui.sh", "launcher stopped")):
+        for wrapper, script, message in (("launch-gui.sh", "gui.sh", "launcher stopped"),):
             with self.subTest(wrapper=wrapper):
                 checkout = self.root / wrapper
                 fake = checkout / "tools/linux" / script

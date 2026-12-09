@@ -1,4 +1,4 @@
-"""Installer operations shared by the TUI and plain CLI. No Textual dependency."""
+"""Installer operations shared by the WebUI Setup view and plain CLI. Stdlib-only."""
 
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
@@ -431,7 +431,7 @@ class Installer:
         }
 
     def update_gui(self, on_line=print, runner=None):
-        # Called only after Textual has exited (or right before managed WebUI restart).
+        # Called right before managed WebUI restart or from plain CLI.
         with operation_lock(self.root):
             before = self.gui_update_plan()
             active_runner = runner or Runner()

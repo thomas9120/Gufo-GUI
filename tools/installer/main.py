@@ -1,4 +1,4 @@
-"""Gufo Setup entry point. --plain never imports Textual."""
+"""Gufo Setup CLI entry point (stdlib-only; interactive setup lives in the WebUI)."""
 
 import argparse
 import json
@@ -11,8 +11,7 @@ from core import BRANCH, REPOSITORY, Installer, Runner, describe_plan, github_re
 
 def parser():
     result = argparse.ArgumentParser(description="Gufo-GUI setup and Gufo engine manager")
-    result.add_argument("--plain", action="store_true", help="Use a plain terminal, without TUI dependencies")
-    result.add_argument("--tui", action="store_true", help="Use the terminal interface instead of the web setup view")
+    result.add_argument("--plain", action="store_true", help="Plain terminal mode (default CLI behavior)")
     result.add_argument("--action", choices=("install", "update", "repair", "launch", "update-gui"))
     result.add_argument("--gufo-path", help="Separate engine checkout folder")
     result.add_argument("--gufo-repo", help=f"GitHub HTTPS engine repository URL (default: {REPOSITORY})")
@@ -89,22 +88,7 @@ def main():
     options.validate()
     if args.gufo_repo is not None and args.gufo_branch is None and github_repo_slug(options.effective_repo) != previous_repo:
         options.gufo_branch = ""
-    if args.tui and args.plain:
-        raise ValueError("Choose either --tui or --plain, not both.")
-    if args.tui and args.check_only:
-        raise ValueError("--check-only cannot be combined with --tui.")
-    interactive = sys.stdin.isatty() and sys.stdout.isatty()
-    if args.tui and not interactive:
-        raise ValueError("--tui requires an interactive terminal. Use --plain --action <action> for non-interactive runs.")
-    if args.plain or args.check_only or not interactive:
-        return plain(installer, options, args)
-    from tui import SetupApp
-    result = SetupApp(installer, options, initial_action=args.action).run()
-    if result == "launch":
-        return subprocess.call(installer.command("launch", options), cwd=installer.root)
-    if result == "update-gui":
-        installer.update_gui()
-    return 0
+    return plain(installer, options, args)
 
 
 if __name__ == "__main__":

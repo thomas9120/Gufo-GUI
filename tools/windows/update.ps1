@@ -22,7 +22,7 @@ function Invoke-WindowsUpdate {
   if ($Ninja) { $tools.Ninja = (Get-Command $Ninja -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source }
   $missing = @(@("Git", "VS", "CMake", "Ninja", "Python", "Rust", "Xrt", "Rocm", "Vcpkg") | Where-Object { -not $tools.$_ })
   if ($missing.Count -or -not (Test-Path -LiteralPath "$($tools.Vcpkg)\vcpkg.exe")) {
-    throw "Build prerequisites are missing ($($missing -join ', ')). Run setup-windows.bat first."
+    throw "Build prerequisites are missing ($($missing -join ', ')). Run Install Gufo in launch-gui.bat (Setup tab) or tools\windows\setup.ps1 first."
   }
   Assert-EngineStopped
   Assert-GufoSource $tools.Git

@@ -562,9 +562,7 @@ Assert ((Get-Content -LiteralPath (Join-Path $build 'libomp140.x86_64.dll')) -eq
 ''')
 
     def test_all_entrypoints_work_from_other_directory_and_forward_quoted_paths(self):
-        for batch_name, script_name, option in (("setup-windows.bat", "setup.ps1", "GufoPath"),
-                                                 ("update-windows.bat", "update.ps1", "GufoPath"),
-                                                 ("launch-gui.bat", "gui.ps1", "Config")):
+        for batch_name, script_name, option in (("launch-gui.bat", "gui.ps1", "Config"),):
             with self.subTest(batch=batch_name):
                 checkout = self.root / batch_name
                 script = checkout / "tools/windows" / script_name

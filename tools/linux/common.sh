@@ -334,7 +334,7 @@ assert_gufo_source() {
   local git=$1 top remote head_ref changes expected_slug actual_slug target_label
   expected_slug=$(github_repo_slug "$repository") || die "--gufo-repo must be a GitHub HTTPS URL like https://github.com/owner/repo.git."
   valid_gufo_branch "$branch" || die "--gufo-branch must be a valid Git branch name (for example, main)."
-  [[ -e $engine_root/.git ]] || die "No Gufo checkout at $engine_root. Run setup-linux.sh first."
+  [[ -e $engine_root/.git ]] || die "No Gufo checkout at $engine_root. Run tools/linux/setup.sh (or Install Gufo in launch-gui.sh) first."
   top=$("$git" -C "$engine_root" rev-parse --show-toplevel) && [[ $(realpath -- "$top") == "$engine_root" ]] ||
     die "GufoPath must be the root of its own Git checkout."
   remote=$("$git" -C "$engine_root" config --get remote.origin.url) || remote=""

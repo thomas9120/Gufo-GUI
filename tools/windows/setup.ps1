@@ -263,7 +263,7 @@ function Get-SetupTools {
 function Assert-SetupMachine {
   $os = Get-CimInstance Win32_OperatingSystem
   if (-not [Environment]::Is64BitProcess -or [int]$os.BuildNumber -lt 22000 -or $env:PROCESSOR_ARCHITECTURE -ne "AMD64") {
-    throw "Use 64-bit Windows 11 on AMD Strix Halo. Run setup-windows.bat from Explorer."
+    throw "Use 64-bit Windows 11 on AMD Strix Halo. Launch launch-gui.bat from Explorer."
   }
   $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
   if ($cpu.Name -notmatch 'Ryzen\s+AI\s+MAX') {
@@ -420,7 +420,7 @@ function Assert-GufoSource([string]$Git) {
   Assert-GufoRepoUrl $repository
   Assert-GufoBranchName $branch
   if (-not (Test-Path -LiteralPath (Join-Path $engineRoot ".git"))) {
-    throw "No Gufo checkout at $engineRoot. Run setup-windows.bat first."
+    throw "No Gufo checkout at $engineRoot. Run Install Gufo in launch-gui.bat (Setup tab) or tools\windows\setup.ps1 first."
   }
   $top = & $Git -C $engineRoot rev-parse --show-toplevel
   if ($LASTEXITCODE -ne 0 -or [IO.Path]::GetFullPath($top) -ne $engineRoot) { throw "GufoPath must be the root of its own Git checkout." }
@@ -621,7 +621,7 @@ function Invoke-WindowsSetup {
 if ($MyInvocation.InvocationName -ne ".") {
   try { Invoke-WindowsSetup } catch {
     Write-Host "`nSetup stopped: $($_.Exception.Message)" -ForegroundColor Red
-    Write-Host "Completed downloads/build steps can be reused. Fix the issue and rerun setup-windows.bat. Logs: $root\build\setup-*.log"
+    Write-Host "Completed downloads/build steps can be reused. Fix the issue and retry in the Setup tab (or tools\windows\setup.ps1). Logs: $root\build\setup-*.log"
     exit 1
   }
 }
