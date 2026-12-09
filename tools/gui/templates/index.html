@@ -12,8 +12,15 @@
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="/"><img src="/logo.jpg" alt="Gufo owl" data-i18n-alt="Gufo owl"><span>gufo <small data-i18n="LOCAL LAUNCHER">LOCAL LAUNCHER</small></span></a>
+    <div class="topbar-left">
+      <a class="brand" href="/"><img src="/logo.jpg" alt="Gufo owl" data-i18n-alt="Gufo owl"><span>gufo <small data-i18n="LOCAL LAUNCHER">LOCAL LAUNCHER</small></span></a>
+      <nav class="view-nav" aria-label="Primary views" data-i18n-aria-label="Primary views">
+        <button type="button" id="nav-launcher" class="nav-tab active" aria-current="page" data-i18n="Launcher">Launcher</button>
+        <button type="button" id="nav-setup" class="nav-tab" data-i18n="Setup">Setup</button>
+      </nav>
+    </div>
     <div class="topbar-actions">
+      <button type="button" id="setup-running-pill" class="status loading setup-pill" hidden></button>
       <select id="language-select" aria-label="Language" data-i18n-aria-label="Language"><option value="en">English</option><option value="zh-CN">简体中文</option></select>
       <button type="button" id="theme-toggle" class="quiet theme-toggle" aria-pressed="false" aria-label="Switch to the dark theme" data-i18n-aria-label="Switch to the dark theme">
         <svg class="moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20.3 15.6A8.9 8.9 0 0 1 8.4 3.7a8.9 8.9 0 1 0 11.9 11.9Z"/></svg>
@@ -23,10 +30,18 @@
     </div>
   </header>
   <main>
+    <div id="launcher-view">
     <div class="intro"><div><h1 data-i18n="Launch your model.">Launch your model.</h1>
       <p data-i18n="Choose your files, tune the defaults, and start your local API.">Choose your files, tune the defaults, and start your local API.</p></div>
       <span class="local-label" data-i18n="●   On this computer">●   On this computer</span>
     </div>
+    <section id="install-banner" class="install-banner" hidden aria-labelledby="install-banner-title">
+      <div class="install-banner-copy">
+        <strong id="install-banner-title" data-i18n="Gufo engine is not installed yet.">Gufo engine is not installed yet.</strong>
+        <p class="hint" data-i18n="Install the official Gufo engine (or a custom GitHub fork) in the Setup view before launching models.">Install the official Gufo engine (or a custom GitHub fork) in the Setup view before launching models.</p>
+      </div>
+      <button type="button" id="install-banner-button" class="primary" data-i18n="Install Gufo">Install Gufo</button>
+    </section>
     <div id="notice" class="notice" role="alert" hidden></div>
     <form id="settings-form">
       {% include "presets.html" %}
@@ -166,6 +181,8 @@
       <details id="logs-details"><summary><span class="i18n-text" data-i18n="Process log">Process log</span> <span data-i18n="Last 300 lines">Last 300 lines</span></summary><pre id="logs">No process output yet.</pre></details>
       <details><summary><span class="i18n-text" data-i18n="Command preview">Command preview</span> <span data-i18n="Next launch">Next launch</span></summary><pre id="command">Choose a model to get started.</pre></details>
     </section>
+    </div>
+    {% include "setup-view.html" %}
     <footer><span data-i18n="Gufo · Made for Strix Halo">Gufo · Made for Strix Halo</span><span id="settings-location"></span></footer>
   </main>
   {% include "preset-dialogs.html" %}

@@ -170,11 +170,13 @@ def parse_event(line):
 class Runner:
     """One owned process tree, streamed logs, and cancellation even while output is quiet."""
 
-    def __init__(self):
+    def __init__(self, *, extra_env=None, no_window=False):
         self.cancelled = threading.Event()
         self._mutex = threading.Lock()
         self._process = None
         self._job = None
+        self._extra_env = dict(extra_env) if extra_env else None
+        self._no_window = bool(no_window)
 
     def cancel(self):
         self.cancelled.set()
@@ -195,6 +197,8 @@ class Runner:
 
     def run(self, command, cwd, on_line=lambda line: None, log=None):
         environment = os.environ | {"GUFO_INSTALLER_EVENTS": "1", "PYTHONUTF8": "1"}
+        if self._extra_env:
+            environment |= self._extra_env
         # PowerShell's inherited module path can belong to a different PS edition.
         environment = {k: v for k, v in environment.items() if k.lower() != "psmodulepath"}
         job = None
@@ -213,11 +217,14 @@ class Runner:
             with self._mutex:
                 if self.cancelled.is_set():
                     return 2
+                popen_kwargs = {}
+                if self._no_window and os.name == "nt":
+                    popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
                 process = subprocess.Popen(launch, cwd=cwd, env=environment,
                                            stdin=subprocess.PIPE if job else subprocess.DEVNULL,
                                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                            encoding="utf-8", errors="replace", bufsize=1,
-                                           start_new_session=os.name != "nt")
+                                           start_new_session=os.name != "nt", **popen_kwargs)
                 self._process, self._job = process, job
                 if job:
                     try:
@@ -363,18 +370,81 @@ class Installer:
             raise RuntimeError("GUI checkout has local changes or untracked files. Commit, stash, or move them first.")
         return self.git("rev-parse", "--short", "HEAD")
 
-    def update_gui(self, on_line=print):
-        # Called only after Textual has exited. Git is the external update helper;
-        # no Python modules or assets are loaded again until the next launch.
+    def gui_update_status(self):
+        try:
+            revision = self.gui_update_plan()
+            return {"eligible": True, "revision": revision, "reason": ""}
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            revision = ""
+            try:
+                revision = self.git("rev-parse", "--short", "HEAD")
+            except (OSError, RuntimeError, subprocess.SubprocessError):
+                pass
+            return {"eligible": False, "revision": revision, "reason": str(error)}
+
+    def inspect_engine_checkout(self, options):
+        source = Path(options.gufo_path or (self.root / "gufo")).expanduser()
+        exe_name = "gufo.exe" if self.windows else "gufo"
+        preset = "windows-release" if self.windows else "release"
+        executable = source / "build" / preset / exe_name
+        exists = (source / ".git").exists()
+        revision = ""
+        branch = ""
+        dirty = False
+        git_error = ""
+        if exists:
+            popen_kwargs = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+
+            def run_git(*args):
+                return subprocess.run(
+                    ["git", "-C", str(source), *args],
+                    capture_output=True, text=True, encoding="utf-8", errors="replace",
+                    timeout=3, **popen_kwargs,
+                )
+
+            try:
+                rev = run_git("rev-parse", "--short", "HEAD")
+                if rev.returncode == 0:
+                    revision = rev.stdout.strip()
+                else:
+                    git_error = "checkout needs attention"
+                br = run_git("symbolic-ref", "--short", "HEAD")
+                if br.returncode == 0:
+                    branch = br.stdout.strip()
+                st = run_git("status", "--porcelain", "--untracked-files=all")
+                if st.returncode == 0:
+                    dirty = bool(st.stdout.strip())
+            except (OSError, subprocess.TimeoutExpired):
+                git_error = "Git unavailable"
+        return {
+            "path": str(source),
+            "exists": exists,
+            "revision": revision,
+            "branch": branch,
+            "dirty": dirty,
+            "error": git_error,
+            "executable": str(executable),
+            "executable_exists": executable.is_file(),
+            "repository": options.effective_repo,
+            "configured_branch": options.effective_branch,
+            "is_official": is_official_repository(options.effective_repo),
+        }
+
+    def update_gui(self, on_line=print, runner=None):
+        # Called only after Textual has exited (or right before managed WebUI restart).
         with operation_lock(self.root):
-            self.gui_update_plan()
-            runner = Runner()
+            before = self.gui_update_plan()
+            active_runner = runner or Runner()
             self.last_log = self.root / "build/installer-logs" / f"update-gui-{datetime.now():%Y%m%d-%H%M%S-%f}.log"
-            code = runner.run(["git", "-C", str(self.root), "pull", "--ff-only", "--no-rebase",
-                               "--no-autostash", GUI_REPOSITORY, "main"], self.root, on_line, self.last_log)
+            code = active_runner.run(["git", "-C", str(self.root), "pull", "--ff-only", "--no-rebase",
+                                      "--no-autostash", GUI_REPOSITORY, "main"],
+                                     self.root, on_line, self.last_log)
             if code:
-                raise RuntimeError("GUI update failed. Your local changes were not discarded.")
-        on_line("GUI updated. Run Gufo Setup again to load the new version.")
+                raise RuntimeError("GUI update cancelled." if code == 2 else "GUI update failed. Your local changes were not discarded.")
+            after = self.git("rev-parse", "--short", "HEAD")
+        changed = before != after
+        on_line("GUI updated. Run Gufo Setup again to load the new version." if changed else "Gufo-GUI is already up to date.")
+        return {"before": before, "after": after, "changed": changed}
 
 
 def describe_plan(plan, action):

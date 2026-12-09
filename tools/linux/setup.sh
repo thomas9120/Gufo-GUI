@@ -131,8 +131,10 @@ run_linux_setup() {
   installer_phase verify
   verify_engine
   update_installed_extensions
-  installer_phase gui
-  setup_command bash "$root/tools/linux/gui.sh" --python "$python_bin" --prepare-only
+  if [[ ${GUFO_SKIP_GUI_PREPARE:-} != 1 ]]; then
+    installer_phase gui
+    setup_command bash "$root/tools/linux/gui.sh" --python "$python_bin" --prepare-only
+  fi
   printf '\n'
   success "Setup complete. Next time, run ./launch-gui.sh."
   installer_phase complete

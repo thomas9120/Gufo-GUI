@@ -16,20 +16,21 @@ from werkzeug.exceptions import HTTPException
 
 from command import build_command
 from extension_manager import ExtensionJobManager, list_catalog, parse_extension_source, validate_extension_name
-from extensions import inspect_executable
+from extensions import clear_cache as clear_extensions_cache, inspect_executable
 from files import browse_directory
 from launcher_process import ProcessManager
 from models import MODEL_FAMILIES, SPECULATIVE_MODES
 from presets import (change_preset, export_presets, find_preset, import_presets, load_document,
                      new_document, resolved_settings, save_document)
 from settings import DEFAULTS, ROOT, settings_path, validate_settings
+from setup_manager import RESTART_EXIT_CODE, SetupJobManager
 
 
 # A backup of 100 presets exceeds the small default request limit.
 IMPORT_MAX_BYTES = 1024 * 1024
 
 
-def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager=None):
+def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager=None, setup_manager=None):
     app = Flask(__name__)
     app.config.update(MAX_CONTENT_LENGTH=32768, TRUSTED_HOSTS=["127.0.0.1", "localhost"])
     token = secrets.token_urlsafe(32)
@@ -40,6 +41,7 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
     shutting_down = False
     running = None
     ext_manager = extension_manager if extension_manager is not None else ExtensionJobManager()
+    setup_mgr = setup_manager if setup_manager is not None else SetupJobManager(on_engine_updated=clear_extensions_cache)
     try:
         document = load_document(config_path)
         load_error = ""
@@ -94,6 +96,7 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
             return jsonify(document=document, settings=current, defaults=DEFAULTS,
                            families=MODEL_FAMILIES, modes=SPECULATIVE_MODES,
                            extensions=inspect_executable(current["executable"]),
+                           setup=setup_mgr.summary_for_settings(current["executable"]),
                            path=str(config_path), warning=load_error,
                            saved=config_path.exists() and not load_error, home=str(Path.home()))
 
@@ -111,10 +114,23 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
         with action_lock:
             return resolved_settings(document)["executable"]
 
-    def _assert_server_stopped_for_extensions():
-        snap = manager.snapshot()
-        if snap.get("pid") is not None or snap.get("state") in ("loading", "ready", "stopping"):
-            raise ValueError("Stop the running Gufo server before managing extensions.")
+    def _server_is_active():
+        snapshot = manager.snapshot()
+        return snapshot.get("pid") is not None or snapshot.get("state") in ("loading", "ready", "stopping")
+
+    def _assert_idle_for(target):
+        if target in ("extensions", "setup-execute") and _server_is_active():
+            if target == "extensions":
+                raise ValueError("Stop the running Gufo server before managing extensions.")
+            raise ValueError("Stop the running Gufo server before running setup or updates.")
+        if target in ("server", "setup-plan", "setup-execute") and ext_manager.is_running():
+            if target == "server":
+                raise ValueError("Wait for the running extension task to finish or cancel it before starting Gufo.")
+            raise ValueError("Wait for the running extension task to finish or cancel it before running setup or updates.")
+        if target in ("server", "extensions") and setup_mgr.is_running():
+            if target == "server":
+                raise ValueError("Wait for the running setup task to finish or cancel it before starting Gufo.")
+            raise ValueError("Wait for the running setup task to finish or cancel it before managing extensions.")
 
     @app.post("/api/extensions")
     def extensions():
@@ -146,7 +162,7 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
     @app.post("/api/extensions/install")
     def extensions_install():
         with action_lock:
-            _assert_server_stopped_for_extensions()
+            _assert_idle_for("extensions")
             payload = request.get_json(silent=True)
             if not isinstance(payload, dict) or set(payload) - {"executable", "source", "replace_builtin", "confirmed"}:
                 raise ValueError("Invalid extension install request.")
@@ -168,7 +184,7 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
     @app.post("/api/extensions/update")
     def extensions_update():
         with action_lock:
-            _assert_server_stopped_for_extensions()
+            _assert_idle_for("extensions")
             payload = request.get_json(silent=True)
             if payload is None:
                 payload = {}
@@ -186,7 +202,7 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
     @app.post("/api/extensions/remove")
     def extensions_remove():
         with action_lock:
-            _assert_server_stopped_for_extensions()
+            _assert_idle_for("extensions")
             payload = request.get_json(silent=True)
             if not isinstance(payload, dict) or set(payload) - {"executable", "name"}:
                 raise ValueError("Invalid extension remove request.")
@@ -197,6 +213,54 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
     @app.post("/api/extensions/cancel")
     def extensions_cancel():
         return jsonify(ext_manager.cancel())
+
+    @app.get("/api/setup/status")
+    def setup_status():
+        return jsonify(setup_mgr.status())
+
+    @app.post("/api/setup/options")
+    def setup_save_options():
+        with action_lock:
+            if setup_mgr.is_running():
+                raise ValueError("Wait for the current setup task to finish or cancel it before changing settings.")
+            payload = request.get_json(silent=True)
+            return jsonify(setup_mgr.save_options(payload))
+
+    @app.post("/api/setup/plan")
+    def setup_plan():
+        with action_lock:
+            _assert_idle_for("setup-plan")
+            payload = request.get_json(silent=True)
+            if not isinstance(payload, dict) or set(payload) - {"action", "options"}:
+                raise ValueError("Invalid setup inspection request.")
+            return jsonify(setup_mgr.start_plan(payload.get("action"), payload.get("options")))
+
+    @app.post("/api/setup/execute")
+    def setup_execute():
+        with action_lock:
+            _assert_idle_for("setup-execute")
+            payload = request.get_json(silent=True)
+            if not isinstance(payload, dict) or set(payload) - {"action", "confirmed", "elevation"}:
+                raise ValueError("Invalid setup execution request.")
+            confirmed = payload.get("confirmed", False)
+            if type(confirmed) is not bool:
+                raise ValueError("Expected a checkbox value.")
+            elevation = payload.get("elevation", "")
+            if not isinstance(elevation, str):
+                raise ValueError("Unsupported elevation mode.")
+            return jsonify(setup_mgr.start_execute(payload.get("action"), confirmed=confirmed, elevation=elevation))
+
+    @app.get("/api/setup/job")
+    def setup_job():
+        return jsonify(setup_mgr.snapshot(after=request.args.get("after", 0)))
+
+    @app.post("/api/setup/cancel")
+    def setup_cancel():
+        return jsonify(setup_mgr.cancel())
+
+    @app.get("/api/setup/logs")
+    def setup_logs():
+        return jsonify(setup_mgr.read_logs(request.args.get("file", "")))
 
     @app.post("/api/presets")
     def save():
@@ -245,8 +309,7 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
         with action_lock:
             if shutting_down or exit_event.is_set():
                 abort(503, "The launcher is shutting down.")
-            if ext_manager.is_running():
-                raise ValueError("Wait for the running extension task to finish or cancel it before starting Gufo.")
+            _assert_idle_for("server")
             payload = request.get_json()
             if not isinstance(payload, dict) or set(payload) != {"settings", "preset_id"}:
                 raise ValueError("Provide launch settings and the selected preset.")
@@ -273,6 +336,7 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
     def exit_launcher():
         nonlocal shutting_down
         with action_lock:
+            setup_mgr.cancel()
             ext_manager.cancel()
             stopped = manager.stop()
             if stopped["state"] != "stopped":
@@ -297,11 +361,19 @@ def main():
     parser.add_argument("--port", type=int, default=8090, help="Launcher port (Gufo defaults to 8080)")
     parser.add_argument("--config", type=Path, default=settings_path(), help="Saved launcher settings file")
     parser.add_argument("--no-browser", action="store_true", help="Do not open the browser automatically")
+    parser.add_argument("--open-setup", action="store_true", help="Open the browser directly to the Setup view")
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
         parser.error("--port must be from 1 to 65535")
-    manager, ext_manager, exiting = ProcessManager(), ExtensionJobManager(), threading.Event()
-    app = create_app(args.config, manager, exiting, args.port, extension_manager=ext_manager)
+    manager, ext_manager, exiting, restarting = ProcessManager(), ExtensionJobManager(), threading.Event(), threading.Event()
+
+    def request_restart():
+        restarting.set()
+        exiting.set()
+
+    setup_manager = SetupJobManager(on_restart_requested=request_restart, on_engine_updated=clear_extensions_cache)
+    app = create_app(args.config, manager, exiting, args.port,
+                     extension_manager=ext_manager, setup_manager=setup_manager)
     try:
         server = create_http_server(app, args.port)
     except OSError as exc:
@@ -312,21 +384,23 @@ def main():
         # Closing the terminal must still stop the owned engine on POSIX.
         signal.signal(signal.SIGHUP, lambda *_: exiting.set())
     url = f"http://127.0.0.1:{args.port}"
+    open_url = f"{url}/?view=setup" if args.open_setup else url
     print(f"Gufo launcher: {url}\nSettings: {args.config}\nCtrl+C stops the launcher and its Gufo server.", flush=True)
     worker = threading.Thread(target=server.run, daemon=True)
     worker.start()
     try:
         if not args.no_browser:
-            webbrowser.open(url)
+            webbrowser.open(open_url)
         while worker.is_alive() and not exiting.wait(0.5):
             pass
     finally:
         exiting.set()
+        setup_manager.cancel()
         ext_manager.cancel()
         manager.stop()
         server.task_dispatcher.shutdown()
         server.close()
-    return 0
+    return RESTART_EXIT_CODE if restarting.is_set() else 0
 
 
 if __name__ == "__main__":

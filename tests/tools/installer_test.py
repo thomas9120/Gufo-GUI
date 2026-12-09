@@ -222,6 +222,18 @@ class InstallerTest(unittest.TestCase):
             self.assertEqual(main(), 0)
             execute.assert_not_called()
 
+    def test_tui_flag_rejects_conflicting_or_non_interactive_runs(self):
+        for argv, pattern in (
+            (["main.py", "--tui", "--plain"], "either --tui or --plain"),
+            (["main.py", "--tui", "--check-only"], "--check-only cannot be combined with --tui"),
+            (["main.py", "--tui"], "requires an interactive terminal"),
+        ):
+            with self.subTest(argv=argv), patch.object(sys, "argv", argv), \
+                 patch.object(sys.stdin, "isatty", return_value=False), \
+                 patch.object(sys.stdout, "isatty", return_value=False):
+                with self.assertRaisesRegex(ValueError, pattern):
+                    main()
+
     def test_gui_update_fast_forwards_and_rejects_dirty_or_divergent_history(self):
         with tempfile.TemporaryDirectory() as directory:
             upstream = Path(directory) / "upstream"

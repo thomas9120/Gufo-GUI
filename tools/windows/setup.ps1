@@ -604,8 +604,10 @@ function Invoke-WindowsSetup {
     # Run outside the build script's compiler environment, just as the GUI will.
     Invoke-SetupCommand $engine @("diagnose", "--section", "gpu")
     Update-InstalledExtensions $engine $tools
-    Write-InstallerPhase "gui"
-    Invoke-SetupCommand $shell ($options + @("$PSScriptRoot\gui.ps1", "-Python", $tools.Python, "-PrepareOnly"))
+    if ($env:GUFO_SKIP_GUI_PREPARE -ne "1") {
+      Write-InstallerPhase "gui"
+      Invoke-SetupCommand $shell ($options + @("$PSScriptRoot\gui.ps1", "-Python", $tools.Python, "-PrepareOnly"))
+    }
     Write-InstallerPhase "complete"
     Write-Host "`nSetup complete. Next time, double-click launch-gui.bat." -ForegroundColor Green
     Write-Host "Select your model files in the GUI and save. Existing saved executable selections are unchanged; new settings default to $engine."

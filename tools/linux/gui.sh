@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Start the optional local web launcher. The first run creates an isolated venv.
+# Start the local web launcher (and built-in Setup view). The first run creates an isolated venv.
 set -euo pipefail
-port=8090 config="" no_browser=0 python="python3" prepare_only=0
+port=8090 config="" no_browser=0 open_setup=0 python="python3" prepare_only=0
 while (( $# )); do
   case $1 in
     --port|--config|--python)
@@ -9,9 +9,10 @@ while (( $# )); do
       case $1 in --port) port=$2 ;; --config) config=$2 ;; --python) python=$2 ;; esac
       shift ;;
     --no-browser) no_browser=1 ;;
+    --open-setup) open_setup=1 ;;
     --prepare-only) prepare_only=1 ;;
     -h|--help)
-      printf 'Usage: launch-gui.sh [--port N] [--config PATH] [--no-browser] [--python PATH] [--prepare-only]\n'
+      printf 'Usage: launch-gui.sh [--port N] [--config PATH] [--no-browser] [--open-setup] [--python PATH] [--prepare-only]\n'
       exit 0 ;;
     *) printf 'Unknown option: %s\n' "$1" >&2; exit 2 ;;
   esac
@@ -36,24 +37,43 @@ if [[ ! -x $venv_python ]]; then
     exit 1
   fi
 fi
-hash=$(sha256sum -- "$requirements" | cut -d ' ' -f 1)
-installed_hash=""
-if [[ -f $stamp ]]; then installed_hash=$(tr -d '[:space:]' <"$stamp"); fi
-dependencies_ready=0
-if [[ $installed_hash == "$hash" ]] && "$venv_python" -c "import flask, waitress" 2>/dev/null; then
-  dependencies_ready=1
-fi
-if (( ! dependencies_ready )); then
-  # A matching stamp does not guarantee that the installed packages are intact.
-  rm -f -- "$stamp"
-  # A cancelled first-time venv creation may leave Python present without pip.
-  "$venv_python" -m ensurepip --upgrade
-  "$venv_python" -m pip install --force-reinstall -r "$requirements"
-  "$venv_python" -c "import flask, waitress"
-  printf '%s\n' "$hash" >"$stamp"
-fi
+
+ensure_gui_dependencies() {
+  local hash installed_hash="" dependencies_ready=0
+  hash=$(sha256sum -- "$requirements" | cut -d ' ' -f 1)
+  if [[ -f $stamp ]]; then installed_hash=$(tr -d '[:space:]' <"$stamp"); fi
+  if [[ $installed_hash == "$hash" ]] && "$venv_python" -c "import flask, waitress" 2>/dev/null; then
+    dependencies_ready=1
+  fi
+  if (( ! dependencies_ready )); then
+    # A matching stamp does not guarantee that the installed packages are intact.
+    rm -f -- "$stamp"
+    # A cancelled first-time venv creation may leave Python present without pip.
+    "$venv_python" -m ensurepip --upgrade
+    "$venv_python" -m pip install --force-reinstall -r "$requirements"
+    "$venv_python" -c "import flask, waitress"
+    printf '%s\n' "$hash" >"$stamp"
+  fi
+}
+
+ensure_gui_dependencies
 if (( prepare_only )); then exit 0; fi
-arguments=("$root/tools/gui/server.py" --port "$port")
-if [[ -n $config ]]; then arguments+=(--config "$config"); fi
-if (( no_browser )); then arguments+=(--no-browser); fi
-exec "$venv_python" "${arguments[@]}"
+
+export GUFO_LAUNCHER_MANAGED=1
+while true; do
+  arguments=("$root/tools/gui/server.py" --port "$port")
+  if [[ -n $config ]]; then arguments+=(--config "$config"); fi
+  if (( no_browser )); then arguments+=(--no-browser); fi
+  if (( open_setup && ! no_browser )); then arguments+=(--open-setup); fi
+  set +e
+  "$venv_python" "${arguments[@]}"
+  code=$?
+  set -e
+  if [[ $code -eq 42 ]]; then
+    printf 'Gufo-GUI updated. Refreshing dependencies and restarting launcher...\n'
+    no_browser=1
+    ensure_gui_dependencies
+    continue
+  fi
+  exit "$code"
+done

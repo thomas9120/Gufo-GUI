@@ -1,0 +1,179 @@
+<div id="setup-view" hidden>
+  <div class="intro">
+    <div>
+      <h1 data-i18n="Setup &amp; updates.">Setup &amp; updates.</h1>
+      <p data-i18n="Install, update, or repair the Gufo engine—including custom GitHub forks—and keep Gufo-GUI current.">Install, update, or repair the Gufo engine—including custom GitHub forks—and keep Gufo-GUI current.</p>
+    </div>
+    <span id="setup-platform-chip" class="local-label" data-i18n="●   On this computer">●   On this computer</span>
+  </div>
+  <div id="setup-notice" class="notice" role="alert" hidden></div>
+  <p id="setup-server-warning" class="hint extensions-warning setup-warning-bar" hidden data-i18n="Stop the running Gufo server before installing, updating, or repairing.">Stop the running Gufo server before installing, updating, or repairing.</p>
+
+  <section class="card setup-card" aria-labelledby="setup-overview-heading">
+    <div class="setup-card-head">
+      <div class="section-title"><span class="section-number">01</span><h2 id="setup-overview-heading" data-i18n="Engine &amp; GUI status">Engine &amp; GUI status</h2></div>
+      <button type="button" id="setup-refresh" class="quiet" data-i18n="Refresh">Refresh</button>
+    </div>
+    <dl class="setup-facts-grid">
+      <div><dt data-i18n="Engine status">Engine status</dt><dd><span id="setup-engine-badge" class="status" data-i18n="Checking…">Checking…</span></dd></div>
+      <div><dt data-i18n="Configured source">Configured source</dt><dd><span id="setup-fact-source">—</span> <span id="setup-fork-badge" class="tag ext-unknown-tag" hidden data-i18n="Custom fork">Custom fork</span></dd></div>
+      <div><dt data-i18n="Engine folder">Engine folder</dt><dd><code id="setup-fact-path">—</code></dd></div>
+      <div><dt data-i18n="Engine revision">Engine revision</dt><dd id="setup-fact-revision">—</dd></div>
+      <div><dt data-i18n="Parallel build jobs">Parallel build jobs</dt><dd id="setup-fact-jobs">4</dd></div>
+      <div><dt data-i18n="Gufo-GUI checkout">Gufo-GUI checkout</dt><dd id="setup-fact-gui">—</dd></div>
+    </dl>
+    <div class="divider"></div>
+    <div class="setup-action-row">
+      <button type="button" id="setup-action-install" class="primary" data-setup-action="install" data-i18n="Install Gufo">Install Gufo</button>
+      <button type="button" id="setup-action-update" data-setup-action="update" data-i18n="Update engine">Update engine</button>
+      <button type="button" id="setup-action-repair" data-setup-action="repair" data-i18n="Repair / rebuild">Repair / rebuild</button>
+      <button type="button" id="setup-action-update-gui" data-setup-action="update-gui" data-i18n="Update Gufo-GUI">Update Gufo-GUI</button>
+    </div>
+    <p id="setup-gui-update-hint" class="hint" hidden></p>
+    <p class="hint" data-i18n="Every action inspects your machine and shows a plan first. Nothing is installed or changed until you click Continue.">Every action inspects your machine and shows a plan first. Nothing is installed or changed until you click Continue.</p>
+  </section>
+
+  <section id="setup-review-card" class="card setup-card setup-review-card" hidden aria-labelledby="setup-review-heading">
+    <div class="setup-card-head">
+      <h2 id="setup-review-heading" data-i18n="Review setup plan">Review setup plan</h2>
+      <span id="setup-review-badge" class="status loading" data-i18n="Review required">Review required</span>
+    </div>
+    <p id="setup-review-summary" class="setup-review-summary"></p>
+    <div id="setup-fork-warning" class="extensions-warning" hidden></div>
+    <dl id="setup-plan-meta" class="setup-facts-grid"></dl>
+    <div id="setup-plan-packages" class="setup-plan-list"></div>
+    <p id="setup-plan-missing" class="hint extensions-warning" hidden></p>
+    <div id="setup-linux-sudo" class="setup-sudo-box" hidden>
+      <p class="section-subtitle" data-i18n="System package installation requires administrator permission">System package installation requires administrator permission</p>
+      <label id="setup-pkexec-wrap" class="check-label" hidden>
+        <input id="setup-use-pkexec" type="checkbox" checked>
+        <span data-i18n="Authenticate with the desktop system prompt (pkexec)">Authenticate with the desktop system prompt (pkexec)</span>
+      </label>
+      <p class="hint" data-i18n="Or run this command in a terminal first, then click Re-check plan:">Or run this command in a terminal first, then click Re-check plan:</p>
+      <div class="setup-cmd-row">
+        <code id="setup-sudo-command"></code>
+        <button type="button" id="setup-copy-sudo" class="quiet" data-i18n="Copy">Copy</button>
+        <button type="button" id="setup-recheck-plan" class="quiet" data-i18n="Re-check plan">Re-check plan</button>
+      </div>
+    </div>
+    <p id="setup-winget-note" class="hint" hidden data-i18n="Continuing accepts WinGet source and package agreements for the listed installations. Installers may show Windows UAC prompts.">Continuing accepts WinGet source and package agreements for the listed installations. Installers may show Windows UAC prompts.</p>
+    <ul id="setup-review-notes" class="setup-notes"></ul>
+    <div class="dialog-footer actions setup-review-actions">
+      <button type="button" id="setup-review-back" data-i18n="Back">Back</button>
+      <button type="button" id="setup-execute-button" class="primary" data-i18n="Continue">Continue</button>
+    </div>
+  </section>
+
+  <section id="setup-activity-card" class="card setup-card" hidden aria-labelledby="setup-activity-heading">
+    <div class="setup-card-head">
+      <div>
+        <h2 id="setup-activity-heading" data-i18n="Setup activity">Setup activity</h2>
+        <p id="setup-activity-meta" class="hint"></p>
+      </div>
+      <div class="actions">
+        <span id="setup-job-status" class="status" data-i18n="Idle">Idle</span>
+        <button type="button" id="setup-copy-log" class="quiet" data-i18n="Copy log">Copy log</button>
+        <button type="button" id="setup-cancel-button" class="stop" disabled data-i18n="Cancel">Cancel</button>
+      </div>
+    </div>
+    <ol id="setup-phases" class="setup-phases" aria-label="Setup phases" data-i18n-aria-label="Setup phases"></ol>
+    <pre id="setup-output" data-i18n="No setup output yet.">No setup output yet.</pre>
+    <div id="setup-complete-bar" class="setup-complete-bar" hidden>
+      <div class="setup-complete-copy">
+        <strong id="setup-complete-title" data-i18n="Setup complete.">Setup complete.</strong>
+        <p id="setup-complete-detail" class="hint"></p>
+      </div>
+      <div class="actions">
+        <button type="button" id="setup-go-launcher" class="primary" data-i18n="Go to Launcher">Go to Launcher</button>
+      </div>
+    </div>
+    <div id="setup-restarting-bar" class="notice success" hidden data-i18n="Gufo-GUI updated and is restarting… This page will reload automatically.">Gufo-GUI updated and is restarting… This page will reload automatically.</div>
+  </section>
+
+  <section class="card setup-card" aria-labelledby="setup-settings-heading">
+    <div class="section-title"><span class="section-number">02</span><h2 id="setup-settings-heading" data-i18n="Source &amp; build settings">Source &amp; build settings</h2></div>
+    <p class="hint" data-i18n="Configure the engine checkout folder, official or custom GitHub fork URL and branch, build jobs, and optional tool paths. Saved presets are never overwritten.">Configure the engine checkout folder, official or custom GitHub fork URL and branch, build jobs, and optional tool paths. Saved presets are never overwritten.</p>
+    <form id="setup-options-form">
+      <div class="field-grid">
+        <div>
+          <label for="setup-gufo-repo" data-i18n="Engine repository URL">Engine repository URL</label>
+          <input id="setup-gufo-repo" type="text" spellcheck="false" placeholder="https://github.com/gufo-org/gufo.git">
+          <p class="hint" data-i18n="Leave blank for official gufo-org/gufo, or enter a GitHub HTTPS fork URL (https://github.com/owner/repo.git).">Leave blank for official gufo-org/gufo, or enter a GitHub HTTPS fork URL (https://github.com/owner/repo.git).</p>
+        </div>
+        <div>
+          <label for="setup-gufo-branch" data-i18n="Engine branch">Engine branch</label>
+          <input id="setup-gufo-branch" type="text" spellcheck="false" placeholder="main">
+          <p class="hint" data-i18n="Leave blank for main. Enter any valid Git branch on the selected repository.">Leave blank for main. Enter any valid Git branch on the selected repository.</p>
+        </div>
+      </div>
+      <div class="field-grid">
+        <div>
+          <label for="setup-gufo-path" data-i18n="Engine source folder">Engine source folder</label>
+          <div class="path-row">
+            <input id="setup-gufo-path" type="text" spellcheck="false" placeholder="./gufo">
+            <button type="button" data-browse="setup-gufo-path" data-kind="folder" aria-label="Choose engine source folder" data-i18n="Browse" data-i18n-aria-label="Choose engine source folder">Browse</button>
+          </div>
+          <p class="hint" data-i18n="Where Setup downloads and compiles Gufo&#x27;s source code (leave blank for ./gufo). Only change this to build on another drive or keep a custom fork in its own folder; to switch between already-built engines, pick Gufo executable on the Launcher tab.">Where Setup downloads and compiles Gufo's source code (leave blank for ./gufo). Only change this to build on another drive or keep a custom fork in its own folder; to switch between already-built engines, pick Gufo executable on the Launcher tab.</p>
+        </div>
+        <div>
+          <label for="setup-jobs" data-i18n="Parallel build jobs (1–64)">Parallel build jobs (1–64)</label>
+          <input id="setup-jobs" type="number" min="1" max="64" step="1" value="4" required>
+          <p class="hint" data-i18n="Higher values compile faster but use more RAM.">Higher values compile faster but use more RAM.</p>
+        </div>
+      </div>
+      <details class="setup-advanced">
+        <summary><span class="i18n-text" data-i18n="Tool paths &amp; compiled-in extensions">Tool paths &amp; compiled-in extensions</span> <span data-i18n="ROCm / TheRock, vcpkg, and extension source folders">ROCm / TheRock, vcpkg, and extension source folders</span></summary>
+        <div class="field-grid">
+          <div>
+            <label for="setup-rocm" data-i18n="ROCm / TheRock prefix">ROCm / TheRock prefix</label>
+            <div class="path-row">
+              <input id="setup-rocm" type="text" spellcheck="false">
+              <button type="button" data-browse="setup-rocm" data-kind="folder" aria-label="Choose ROCm or TheRock folder" data-i18n="Browse" data-i18n-aria-label="Choose ROCm or TheRock folder">Browse</button>
+            </div>
+            <p class="hint" data-i18n="Blank detects automatically or downloads verified TheRock on Windows.">Blank detects automatically or downloads verified TheRock on Windows.</p>
+          </div>
+          <div id="setup-vcpkg-group">
+            <label for="setup-vcpkg" data-i18n="vcpkg folder (Windows only)">vcpkg folder (Windows only)</label>
+            <div class="path-row">
+              <input id="setup-vcpkg" type="text" spellcheck="false">
+              <button type="button" id="setup-vcpkg-browse" data-browse="setup-vcpkg" data-kind="folder" aria-label="Choose vcpkg folder" data-i18n="Browse" data-i18n-aria-label="Choose vcpkg folder">Browse</button>
+            </div>
+            <p class="hint" data-i18n="Blank prepares a managed vcpkg checkout automatically.">Blank prepares a managed vcpkg checkout automatically.</p>
+          </div>
+        </div>
+        <label for="setup-ext-dir-input" data-i18n="Compiled-in extension source folders">Compiled-in extension source folders</label>
+        <div class="path-row">
+          <input id="setup-ext-dir-input" type="text" spellcheck="false" placeholder="Optional extension source directory" data-i18n-placeholder="Optional extension source directory">
+          <button type="button" data-browse="setup-ext-dir-input" data-kind="folder" aria-label="Choose compiled-in extension folder" data-i18n="Browse" data-i18n-aria-label="Choose compiled-in extension folder">Browse</button>
+          <button type="button" id="setup-ext-dir-add" data-i18n="Add">Add</button>
+        </div>
+        <div id="setup-ext-dirs-list" class="setup-ext-dirs-list"></div>
+        <p class="hint" data-i18n="Passed to CMake as -DGUFO_EXTENSION_DIRS during builds. Leave empty for standard builds.">Passed to CMake as -DGUFO_EXTENSION_DIRS during builds. Leave empty for standard builds.</p>
+      </details>
+      <div class="setup-settings-actions actions">
+        <button type="button" id="setup-reset-official" class="quiet" data-i18n="Use official Gufo">Use official Gufo</button>
+        <button type="submit" id="setup-save-options" class="primary" data-i18n="Save setup settings">Save setup settings</button>
+      </div>
+    </form>
+  </section>
+
+  <details id="setup-logs-details" class="card setup-card">
+    <summary><span class="i18n-text" data-i18n="Installer logs">Installer logs</span> <span data-i18n="Recent logs from build/installer-logs">Recent logs from build/installer-logs</span></summary>
+    <div class="setup-logs-toolbar">
+      <select id="setup-log-select" aria-label="Select installer log" data-i18n-aria-label="Select installer log"></select>
+      <button type="button" id="setup-log-refresh" class="quiet" data-i18n="Refresh">Refresh</button>
+    </div>
+    <p id="setup-log-path" class="hint"></p>
+    <pre id="setup-log-content" data-i18n="No installer logs yet.">No installer logs yet.</pre>
+  </details>
+</div>
+<dialog id="setup-cancel-dialog" class="small-dialog" aria-labelledby="setup-cancel-title">
+  <form method="dialog">
+    <div class="dialog-heading"><h2 id="setup-cancel-title" data-i18n="Stop setup operation?">Stop setup operation?</h2></div>
+    <p class="hint" data-i18n="System packages already installed will remain. Interrupted builds can be repaired by running setup again.">System packages already installed will remain. Interrupted builds can be repaired by running setup again.</p>
+    <div class="dialog-footer actions">
+      <button value="cancel" autofocus data-i18n="Keep running">Keep running</button>
+      <button value="confirm" class="stop" data-i18n="Stop operation">Stop operation</button>
+    </div>
+  </form>
+</dialog>
