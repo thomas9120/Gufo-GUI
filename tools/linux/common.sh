@@ -33,7 +33,7 @@ write_setup_plan() {
   GUFO_SETUP_XRT_DIR="${xrt_dir:-}" "$python_bin" -I - "$plan_json" "$root" "$engine_root" "$repository" "$branch" "$jobs" "$rocm_path" \
     "$git_bin" "$cmake_bin" "$ninja_bin" "$cxx_bin" "$pkg_config_bin" "$python_bin" \
     "$(join_list "${missing_system[@]}")" "${package_manager[0]:-}" "${system_packages[*]}" <<'EOF' || die "Cannot write setup plan."
-import json, os, pathlib, sys
+import json, os, pathlib, shutil, sys
 path, root, engine, repository, branch, jobs, rocm, *rest = sys.argv[1:]
 tools, missing, manager, packages = rest[:6], rest[6], rest[7], rest[8]
 plan = dict(schema=1, root=root, gufoPath=engine, repository=repository, branch=branch, jobs=int(jobs),
@@ -44,6 +44,7 @@ plan = dict(schema=1, root=root, gufoPath=engine, repository=repository, branch=
             xrt=dict(path=os.environ.get("GUFO_SETUP_XRT_DIR", ""),
                      action="reuse" if os.environ.get("GUFO_SETUP_XRT_DIR") else "install manually"),
             requiresSudo=bool(missing) and os.geteuid() != 0,
+            pkexecAvailable=bool(shutil.which("pkexec")) and bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")),
             systemPackages=packages.split() if missing else [], packageManager=manager)
 destination = pathlib.Path(path)
 destination.parent.mkdir(parents=True, exist_ok=True)
@@ -293,8 +294,14 @@ detect_package_manager() {
 
 install_system_packages() {
   local -a elevate=()
-  [[ $(id -u) -eq 0 ]] || elevate=(sudo)
-  if [[ ${GUFO_INSTALLER_EVENTS:-} == 1 && ${#elevate[@]} -gt 0 ]]; then elevate+=(-n); fi
+  if [[ $(id -u) -ne 0 ]]; then
+    if [[ ${GUFO_INSTALLER_ELEVATION:-} == pkexec ]] && command -v pkexec >/dev/null; then
+      elevate=(pkexec)
+    else
+      elevate=(sudo)
+      if [[ ${GUFO_INSTALLER_EVENTS:-} == 1 ]]; then elevate+=(-n); fi
+    fi
+  fi
   info "Installing system packages with ${package_manager[0]}..."
   setup_command "${elevate[@]}" "${package_manager[@]}" "${system_packages[@]}"
 }
@@ -327,7 +334,7 @@ assert_gufo_source() {
   local git=$1 top remote head_ref changes expected_slug actual_slug target_label
   expected_slug=$(github_repo_slug "$repository") || die "--gufo-repo must be a GitHub HTTPS URL like https://github.com/owner/repo.git."
   valid_gufo_branch "$branch" || die "--gufo-branch must be a valid Git branch name (for example, main)."
-  [[ -e $engine_root/.git ]] || die "No Gufo checkout at $engine_root. Run setup-linux.sh first."
+  [[ -e $engine_root/.git ]] || die "No Gufo checkout at $engine_root. Run tools/linux/setup.sh (or Install Gufo in launch-gui.sh) first."
   top=$("$git" -C "$engine_root" rev-parse --show-toplevel) && [[ $(realpath -- "$top") == "$engine_root" ]] ||
     die "GufoPath must be the root of its own Git checkout."
   remote=$("$git" -C "$engine_root" config --get remote.origin.url) || remote=""

@@ -1,4 +1,4 @@
-import { text, rawText, initLanguage } from "./i18n.js";
+import { text, rawText, t, initLanguage } from "./i18n.js";
 import { $, api, notice } from "./api.js";
 import { createSettingsForm, sameSettings } from "./settings-form.js";
 import { createPresets } from "./presets.js";
@@ -6,24 +6,72 @@ import { initFilePicker } from "./file-picker.js";
 import { createRuntime } from "./runtime.js";
 import { confirmBusyAction } from "./busy-actions.js";
 import { createExtensionsDialog } from "./extensions-dialog.js";
+import { createSetupView } from "./setup.js";
+import { ask } from "./dialogs.js";
 
 initLanguage();
 
-let form, presets, extensionsDialog, defaultSettings, busy = false, closed = false;
+let form, presets, extensionsDialog, setupView, defaultSettings, busy = false, closed = false;
+let currentView = "launcher", executableExists = true;
 let previewTimer, previewVersion = 0, copiedTimer;
 let extensionsTimer, extensionsVersion = 0, inspectedExecutable = null, extensionInfo = null;
 const runtime = createRuntime(updateControls);
 
+function isServerActive() {
+  const state = runtime.state;
+  return state.pid != null || ["loading", "ready", "stopping"].includes(state.state);
+}
+
+function setView(view) {
+  currentView = view === "setup" ? "setup" : "launcher";
+  const isSetup = currentView === "setup";
+  $("launcher-view").hidden = isSetup;
+  $("setup-view").hidden = !isSetup;
+  $("nav-launcher").classList.toggle("active", !isSetup);
+  $("nav-setup").classList.toggle("active", isSetup);
+  if (isSetup) {
+    $("nav-setup").setAttribute("aria-current", "page");
+    $("nav-launcher").removeAttribute("aria-current");
+    setupView?.open();
+  } else {
+    $("nav-launcher").setAttribute("aria-current", "page");
+    $("nav-setup").removeAttribute("aria-current");
+  }
+  updateControls();
+}
+
+function updateInstallBanner() {
+  const banner = $("install-banner");
+  if (!banner) return;
+  const setupRunning = Boolean(setupView?.isRunning());
+  banner.hidden = executableExists || setupRunning;
+}
+
+function updateSetupPill() {
+  const pill = $("setup-running-pill");
+  if (!pill) return;
+  const setupRunning = Boolean(setupView?.isRunning());
+  pill.hidden = !setupRunning || currentView === "setup";
+  if (!pill.hidden) {
+    const phase = setupView.phaseLabel();
+    text(pill, phase ? "Setup · {detail}" : "Setup running…", phase ? { detail: phase } : {});
+  }
+}
+
 function updateControls() {
   const state = runtime.state;
-  const active = state.pid != null || ["loading", "ready", "stopping"].includes(state.state);
+  const active = isServerActive();
+  const setupRunning = Boolean(setupView?.isRunning());
   $("settings-form").inert = !form || busy || closed;
   $("clear-settings").disabled = !form || busy || closed;
-  $("start-button").disabled = !form || busy || active || closed;
+  $("start-button").disabled = !form || busy || active || setupRunning || closed;
   $("stop-button").disabled = busy || !active || state.state === "stopping" || closed;
   $("exit-button").disabled = busy || closed;
   presets?.render();
   extensionsDialog?.syncServerState();
+  setupView?.syncServerState();
+  updateInstallBanner();
+  updateSetupPill();
   const different = active && state.running && form && !sameSettings(form.values(), state.running.settings);
   text($("next-launch-note"), different
     ? "These settings differ from the running server. Changes apply to the next launch."
@@ -46,6 +94,7 @@ async function inspectExtensions(executable, refresh = false) {
     if (version !== extensionsVersion || !form) return;
     inspectedExecutable = executable;
     extensionInfo = info;
+    if (info?.available) executableExists = true;
     form.setExtensions(info);
     updateControls();
     const pv = ++previewVersion;
@@ -99,12 +148,21 @@ $("stop-button").addEventListener("click", () => action(async () => {
   if (await confirmBusyAction(runtime.state, "stop")) runtime.render(await api("stop", {}));
 }));
 $("exit-button").addEventListener("click", () => action(async () => {
+  if (setupView?.isRunning()) {
+    const choice = await ask($("setup-cancel-dialog"));
+    if (choice !== "confirm") return;
+  }
   if (!await confirmBusyAction(runtime.state, "exit")) return;
   await api("exit", {});
   closed = true;
+  setupView?.dispose();
   runtime.close();
   notice("Launcher closed. Saved presets will be restored next time.", true);
 }));
+$("nav-launcher")?.addEventListener("click", () => setView("launcher"));
+$("nav-setup")?.addEventListener("click", () => setView("setup"));
+$("install-banner-button")?.addEventListener("click", () => setView("setup"));
+$("setup-running-pill")?.addEventListener("click", () => setView("setup"));
 $("copy-url").addEventListener("click", () => action(async () => {
   await navigator.clipboard.writeText($("api-url").textContent);
   notice("API address copied.", true);
@@ -126,6 +184,9 @@ updateControls();
   try {
     const result = await api("settings");
     defaultSettings = result.defaults || result.settings;
+    if (result.setup) {
+      executableExists = Boolean(result.setup.executable_exists || result.setup.default_executable_exists);
+    }
     inspectedExecutable = result.settings.executable;
     extensionInfo = result.extensions;
     form = createSettingsForm(result.settings, result.families, result.modes, edited, result.extensions);
@@ -133,7 +194,7 @@ updateControls();
     extensionsDialog = createExtensionsDialog({
       getExecutable: () => form.values().executable,
       getExtensionInfo: () => extensionInfo,
-      isServerActive: () => runtime.state.pid != null || ["loading", "ready", "stopping"].includes(runtime.state.state),
+      isServerActive: () => isServerActive() || Boolean(setupView?.isRunning()),
       onExtensionsUpdated: (info) => {
         inspectedExecutable = form.values().executable;
         extensionInfo = info;
@@ -141,10 +202,37 @@ updateControls();
         edited();
       },
     });
+    setupView = createSetupView({
+      isServerActive,
+      onStateChange: () => {
+        updateInstallBanner();
+        updateSetupPill();
+        $("start-button").disabled = !form || busy || isServerActive() || Boolean(setupView?.isRunning()) || closed;
+        extensionsDialog?.syncServerState();
+      },
+      onGoToLauncher: () => setView("launcher"),
+      onEngineBuilt: (builtExecutable) => {
+        if (builtExecutable) {
+          executableExists = true;
+          if (defaultSettings) defaultSettings = { ...defaultSettings, executable: builtExecutable };
+          const currentExe = form.values().executable;
+          if (!currentExe || currentExe !== builtExecutable) {
+            $("executable").value = builtExecutable;
+            $("executable").dispatchEvent(new Event("change", { bubbles: true }));
+          }
+          inspectExtensions(builtExecutable, true);
+          notice(t("Gufo engine built at {path}.", { path: builtExecutable }), true);
+        }
+        updateInstallBanner();
+      },
+    });
+    setupView.seedSummary(result.setup);
     initFilePicker(result.home);
     text($("settings-location"), "Settings · {path}", { path: result.path });
     edited();
     if (result.warning) notice("{detail} Defaults are shown; your saved file has not been changed.", false, { detail: result.warning });
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("view") === "setup") setView("setup");
     runtime.poll();
   } catch (error) { notice("Could not load settings. {detail}", false, { detail: error.message }); }
 })();
