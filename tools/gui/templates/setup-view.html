@@ -12,7 +12,10 @@
   <section class="card setup-card" aria-labelledby="setup-overview-heading">
     <div class="setup-card-head">
       <div class="section-title"><span class="section-number">01</span><h2 id="setup-overview-heading" data-i18n="Engine &amp; GUI status">Engine &amp; GUI status</h2></div>
-      <button type="button" id="setup-refresh" class="quiet" data-i18n="Refresh">Refresh</button>
+      <div class="actions">
+        <button type="button" id="setup-check-gui-update" class="quiet" data-i18n="Check for GUI updates">Check for GUI updates</button>
+        <button type="button" id="setup-refresh" class="quiet" data-i18n="Refresh">Refresh</button>
+      </div>
     </div>
     <dl class="setup-facts-grid">
       <div><dt data-i18n="Engine status">Engine status</dt><dd><span id="setup-engine-badge" class="status" data-i18n="Checking…">Checking…</span></dd></div>
@@ -20,7 +23,7 @@
       <div><dt data-i18n="Engine folder">Engine folder</dt><dd><code id="setup-fact-path">—</code></dd></div>
       <div><dt data-i18n="Engine revision">Engine revision</dt><dd id="setup-fact-revision">—</dd></div>
       <div><dt data-i18n="Parallel build jobs">Parallel build jobs</dt><dd id="setup-fact-jobs">4</dd></div>
-      <div><dt data-i18n="Gufo-GUI checkout">Gufo-GUI checkout</dt><dd id="setup-fact-gui">—</dd></div>
+      <div><dt data-i18n="Gufo-GUI checkout">Gufo-GUI checkout</dt><dd><span id="setup-fact-gui">—</span> <span id="setup-gui-status-badge" class="tag" hidden></span></dd></div>
     </dl>
     <div class="divider"></div>
     <div class="setup-action-row">

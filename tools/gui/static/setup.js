@@ -30,6 +30,8 @@ export function createSetupView({ isServerActive, onStateChange, onGoToLauncher,
   let reloadTimer = null;
   let loadedOnce = false;
   let lastActionRequested = "";
+  let checkingGuiUpdate = false;
+  let guiCheck = null;
 
   function running() {
     return ACTIVE_STATES.has(jobState.state);
@@ -96,6 +98,30 @@ export function createSetupView({ isServerActive, onStateChange, onGoToLauncher,
     renderExtensionDirs();
   }
 
+  function renderGuiCheckBadge(check) {
+    const badge = $("setup-gui-status-badge");
+    if (!badge) return;
+    if (!check) {
+      badge.hidden = true;
+      return;
+    }
+    if (check.update_available) {
+      text(badge, "Update available ({revision})", { revision: check.remote_revision || "—" });
+      badge.className = "tag ext-unknown-tag";
+      badge.hidden = false;
+    } else if (check.up_to_date) {
+      text(badge, "Up to date");
+      badge.className = "tag";
+      badge.hidden = false;
+    } else if (check.ahead) {
+      text(badge, "Ahead of main");
+      badge.className = "tag";
+      badge.hidden = false;
+    } else {
+      badge.hidden = true;
+    }
+  }
+
   function syncButtons() {
     const busy = running();
     const serverBusy = isServerActive();
@@ -105,6 +131,8 @@ export function createSetupView({ isServerActive, onStateChange, onGoToLauncher,
       const action = button.dataset.setupAction;
       button.disabled = busy || (action === "update-gui" && !guiEligible);
     }
+    const checkGuiBtn = $("setup-check-gui-update");
+    if (checkGuiBtn) checkGuiBtn.disabled = busy || checkingGuiUpdate || !guiEligible;
     $("setup-refresh").disabled = busy;
     $("setup-save-options").disabled = busy;
     $("setup-reset-official").disabled = busy;
@@ -152,7 +180,10 @@ export function createSetupView({ isServerActive, onStateChange, onGoToLauncher,
     if (gui.eligible) {
       rawText($("setup-fact-gui"), `main (${gui.revision || "—"})`);
       $("setup-gui-update-hint").hidden = true;
+      renderGuiCheckBadge(guiCheck);
     } else {
+      guiCheck = null;
+      renderGuiCheckBadge(null);
       rawText($("setup-fact-gui"), gui.revision ? `${gui.revision}` : "—");
       if (gui.reason) {
         rawText($("setup-gui-update-hint"), gui.reason);
@@ -202,10 +233,44 @@ export function createSetupView({ isServerActive, onStateChange, onGoToLauncher,
     $("setup-winget-note").hidden = true;
 
     if (action === "update-gui") {
-      text($("setup-review-summary"), "Fast-forward Gufo-GUI on main from revision {revision}.", { revision: plan.revision || "—" });
+      if (plan.status) {
+        guiCheck = {
+          status: plan.status,
+          revision: plan.revision || "",
+          remote_revision: plan.remoteRevision || "",
+          update_available: Boolean(plan.updateAvailable),
+          up_to_date: Boolean(plan.upToDate),
+          ahead: Boolean(plan.ahead),
+        };
+        renderGuiCheckBadge(guiCheck);
+      }
+      if (plan.updateAvailable && plan.remoteRevision) {
+        text($("setup-review-summary"), "Fast-forward Gufo-GUI on main from {revision} to {remote}.", {
+          revision: plan.revision || "—",
+          remote: plan.remoteRevision,
+        });
+      } else if (plan.upToDate) {
+        text($("setup-review-summary"), "Gufo-GUI is already up to date at revision {revision}.", {
+          revision: plan.revision || "—",
+        });
+      } else if (plan.ahead && plan.remoteRevision) {
+        text($("setup-review-summary"), "Gufo-GUI on main ({revision}) is ahead of upstream ({remote}).", {
+          revision: plan.revision || "—",
+          remote: plan.remoteRevision,
+        });
+      } else {
+        text($("setup-review-summary"), "Fast-forward Gufo-GUI on main from revision {revision}.", { revision: plan.revision || "—" });
+      }
       appendMetaItem(meta, "Repository", plan.repository || "", true);
       appendMetaItem(meta, "Branch", plan.branch || "main");
       appendMetaItem(meta, "Current revision", plan.revision || "—", true);
+      if (plan.remoteRevision) {
+        appendMetaItem(meta, "Latest revision", plan.remoteRevision, true);
+      }
+      if (plan.checkError) {
+        text($("setup-plan-missing"), "Could not check GitHub for the latest revision: {detail}", { detail: plan.checkError });
+        $("setup-plan-missing").hidden = false;
+      }
       const notes = [
         plan.managedRestart
           ? "Gufo-GUI will pull the update, refresh Python dependencies if needed, and restart automatically."
@@ -441,6 +506,7 @@ export function createSetupView({ isServerActive, onStateChange, onGoToLauncher,
       const key = `${snapshot.id}:${snapshot.state}:${snapshot.exit_code}`;
       if (snapshot.state === "succeeded" && key !== lastCompletedKey) {
         lastCompletedKey = key;
+        if (snapshot.action === "update-gui") guiCheck = null;
         refreshStatus({ keepForm: true });
         if (snapshot.action !== "update-gui") {
           onEngineBuilt?.(snapshot.built_executable || "");
@@ -548,10 +614,44 @@ export function createSetupView({ isServerActive, onStateChange, onGoToLauncher,
     }
   }
 
+  async function checkGuiUpdate() {
+    if (checkingGuiUpdate || running()) return;
+    showNotice("");
+    checkingGuiUpdate = true;
+    syncButtons();
+    try {
+      const result = await api("setup/gui-check", {});
+      guiCheck = result;
+      renderGuiCheckBadge(result);
+      if (result.update_available) {
+        showNotice("Gufo-GUI update available ({local} → {remote}). Click Update Gufo-GUI to review and apply.", true, {
+          local: result.revision || "—",
+          remote: result.remote_revision || "—",
+        });
+      } else if (result.up_to_date) {
+        showNotice("Gufo-GUI is already up to date ({revision}).", true, { revision: result.revision || "—" });
+      } else if (result.ahead) {
+        showNotice("Gufo-GUI main ({local}) is ahead of upstream ({remote}).", true, {
+          local: result.revision || "—",
+          remote: result.remote_revision || "—",
+        });
+      }
+    } catch (error) {
+      showNotice(error.message, false);
+    } finally {
+      checkingGuiUpdate = false;
+      syncButtons();
+    }
+  }
+
   for (const button of document.querySelectorAll("[data-setup-action]")) {
     button.addEventListener("click", () => startPlan(button.dataset.setupAction));
   }
-  $("setup-refresh")?.addEventListener("click", () => refreshStatus({ keepForm: false }));
+  $("setup-check-gui-update")?.addEventListener("click", checkGuiUpdate);
+  $("setup-refresh")?.addEventListener("click", () => {
+    guiCheck = null;
+    refreshStatus({ keepForm: false });
+  });
   $("setup-execute-button")?.addEventListener("click", startExecute);
   $("setup-review-back")?.addEventListener("click", () => {
     $("setup-review-card").hidden = true;
