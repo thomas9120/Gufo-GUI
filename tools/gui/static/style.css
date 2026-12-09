@@ -231,7 +231,7 @@ fieldset:disabled { opacity: .5; }
 .launch-bar { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin: 20px 0; padding: 18px 23px; background: var(--bar); border: 1px solid var(--bar-line); border-radius: 12px; }
 .save-state { font-size: 12px; font-weight: 600; }
 .save-state small { display: block; font-size: 11px; font-weight: 400; color: var(--muted); margin-top: 3px; }
-.actions { display: flex; gap: 9px; }
+.actions { display: flex; align-items: center; gap: 9px; }
 .presets-card { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 20px; margin-bottom: 20px; }
 .preset-selector { flex: 1; min-width: 180px; }
 .preset-selector label { margin-top: 0; }
@@ -243,7 +243,7 @@ fieldset:disabled { opacity: .5; }
 .actions .primary { min-width: 132px; }
 .primary span { margin-left: 14px; }
 .runtime-heading { display: flex; justify-content: space-between; align-items: center; }
-.status { padding: 4px 11px; border-radius: 16px; font-size: 11px; font-weight: 650; background: var(--status); color: var(--status-ink); }
+.status { display: inline-flex; align-items: center; padding: 4px 11px; border-radius: 16px; font-size: 11px; font-weight: 650; line-height: 1.3; background: var(--status); color: var(--status-ink); }
 .status.ready { background: var(--ok); color: var(--ok-ink); }
 .status.loading, .status.stopping { background: var(--warn); color: var(--warn-ink); }
 .status.failed { background: var(--danger); color: var(--danger-ink); }
