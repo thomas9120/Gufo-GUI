@@ -4,8 +4,9 @@ This browser control panel manages one official Gufo `serve llm` process and
 includes a built-in **Setup** tab to install, update, or repair the engine
 (including custom GitHub forks) and update Gufo-GUI. Run
 [launch-gui.bat](../../launch-gui.bat) on Windows or `bash launch-gui.sh` on
-Linux. See the [main README](../../README.md) for prerequisites, custom engine
-folders, updates, and command-line options.
+Linux. See the [main README](../../README.md) for prerequisites and the quick start.
+See also [custom engine folders](../../docs/setup.md#folders-and-custom-sources),
+[updates](../../docs/updates.md), and [command-line options](../../docs/cli.md).
 
 ## Using the GUI
 
