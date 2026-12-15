@@ -1,6 +1,7 @@
 """Own one Gufo child, drain its output, and report model readiness."""
 
 from collections import deque
+from http.client import HTTPException
 import json
 import math
 import os
@@ -13,9 +14,24 @@ import urllib.error
 import urllib.request
 
 from engine_props import fetch_props
+from settings import validate_adapter_scale
 
 if os.name == "nt":
     from windows_job import WindowsJob
+
+
+ADAPTER_REQUEST_TIMEOUT = 2.0
+ADAPTER_READ_LIMIT = 262144
+ADAPTER_ERROR_READ_LIMIT = 16384
+
+
+class AdapterRequestError(Exception):
+    """An adapter status/update failure with the HTTP status the launcher should return."""
+
+    def __init__(self, message, status=502):
+        super().__init__(message)
+        self.message = str(message)
+        self.status = status
 
 
 def parse_metrics(text):
@@ -47,6 +63,110 @@ def parse_metrics(text):
     if not required.issubset(metrics):
         raise ValueError("Incomplete Gufo metrics")
     return metrics
+
+
+def _local_http_opener():
+    """Local probes must not inherit HTTP proxy settings from the user's shell."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def _is_timeout(error):
+    if isinstance(error, (TimeoutError, socket.timeout)):
+        return True
+    reason = getattr(error, "reason", None)
+    return isinstance(reason, (TimeoutError, socket.timeout))
+
+
+def _upstream_error_message(raw):
+    try:
+        decoded = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return ""
+    try:
+        payload = json.loads(decoded)
+    except ValueError:
+        lines = decoded.strip().splitlines()
+        return lines[0].strip() if lines else ""
+    if not isinstance(payload, dict):
+        return ""
+    error = payload.get("error")
+    if isinstance(error, str):
+        return error.strip()
+    if isinstance(error, dict):
+        message = error.get("message")
+        if isinstance(message, str):
+            return message.strip()
+    return ""
+
+
+def _adapter_request(request):
+    """Send one bounded local request, preserving Gufo's useful client errors."""
+    writing = request.get_method() == "POST"
+    limit = ADAPTER_ERROR_READ_LIMIT if writing else ADAPTER_READ_LIMIT
+    try:
+        with _local_http_opener().open(request, timeout=ADAPTER_REQUEST_TIMEOUT) as response:
+            raw = response.read(limit + 1)
+    except urllib.error.HTTPError as error:
+        status = error.code
+        with error:
+            try:
+                detail = _upstream_error_message(error.read(ADAPTER_ERROR_READ_LIMIT))
+            except (OSError, HTTPException):
+                detail = ""
+        if not writing and status == 404:
+            raise AdapterRequestError("Active text adapters are not available on this Gufo build.", 404) from None
+        if writing and status == 400:
+            raise AdapterRequestError(detail or "Gufo rejected the adapter scales.", 400) from None
+        operation = "update" if writing else "list"
+        raise AdapterRequestError(detail or f"Gufo could not {operation} text adapters (HTTP {status}).") from None
+    except (OSError, HTTPException) as error:
+        if _is_timeout(error):
+            message = ("Gufo did not respond while updating text adapter scales." if writing
+                       else "Gufo did not respond while listing text adapters.")
+            raise AdapterRequestError(message, 504) from None
+        message = ("Could not reach Gufo to update text adapter scales." if writing
+                   else "Could not reach Gufo to list text adapters.")
+        raise AdapterRequestError(message) from None
+    if len(raw) > limit:
+        raise AdapterRequestError("Gufo returned too much text adapter data.")
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except ValueError:
+        message = ("Gufo returned an invalid text adapter acknowledgment." if writing
+                   else "Gufo returned an invalid text adapter list.")
+        raise AdapterRequestError(message) from None
+
+
+def normalize_lora_listing(payload):
+    """Validate Gufo's GET /lora-adapters rows and drop task/prompt metadata."""
+    if not isinstance(payload, list):
+        raise AdapterRequestError("Gufo returned an invalid text adapter list.")
+    rows = []
+    seen = set()
+    for item in payload:
+        if not isinstance(item, dict):
+            raise AdapterRequestError("Gufo returned an invalid text adapter entry.")
+        ident = item.get("id")
+        if type(ident) is not int or ident < 0 or ident in seen:
+            raise AdapterRequestError("Gufo returned an invalid text adapter ID.")
+        path = item.get("path")
+        if not isinstance(path, str) or not path:
+            raise AdapterRequestError("Gufo returned an invalid text adapter path.")
+        if "scale" not in item:
+            raise AdapterRequestError("Gufo returned a text adapter without a scale.")
+        try:
+            scale = validate_adapter_scale(item["scale"], "Adapter scale")
+        except ValueError as exc:
+            raise AdapterRequestError(f"Gufo returned an invalid text adapter scale: {exc}") from None
+        row = {"id": ident, "path": path, "scale": scale}
+        if "steering" in item:
+            steering = item.get("steering")
+            if steering not in ("ablation", "addition"):
+                raise AdapterRequestError("Gufo returned an invalid steering adapter kind.")
+            row["steering"] = steering
+        seen.add(ident)
+        rows.append(row)
+    return rows
 
 
 def add_live_rates(metrics, previous, elapsed):
@@ -156,6 +276,43 @@ class ProcessManager:
             threading.Thread(target=self._watch, args=(child, connect_host, port, model_name), daemon=True).start()
         return self.snapshot()
 
+    def _adapter_target(self, expected_pid):
+        if type(expected_pid) is not int or expected_pid <= 0:
+            raise ValueError("pid: provide a positive whole number.")
+        with self.lock:
+            child = self.process
+            state = self.state
+            base_url = self.base_url
+            alive = child is not None and child.poll() is None
+            pid = child.pid if alive else None
+        if not alive or state != "ready" or pid != expected_pid:
+            raise AdapterRequestError(
+                "The running Gufo server changed. Refresh the server state and try again.", 409
+            )
+        root = base_url.rstrip("/")
+        if root.endswith("/v1"):
+            root = root[:-3]
+        if not root:
+            raise AdapterRequestError("The running Gufo server has no API address.", 409)
+        return f"{root}/lora-adapters"
+
+    def get_lora_adapters(self, expected_pid):
+        """Read and validate the owned ready server's active text adapter defaults."""
+        request = urllib.request.Request(self._adapter_target(expected_pid))
+        return normalize_lora_listing(_adapter_request(request))
+
+    def post_lora_adapters(self, expected_pid, adapters):
+        """Replace the owned ready server's live adapter defaults and return its acknowledgment."""
+        url = self._adapter_target(expected_pid)
+        body = json.dumps(adapters, separators=(",", ":")).encode("utf-8")
+        request = urllib.request.Request(
+            url, data=body, method="POST", headers={"Content-Type": "application/json"}
+        )
+        acknowledgement = _adapter_request(request)
+        if not isinstance(acknowledgement, dict) or acknowledgement.get("success") is not True:
+            raise AdapterRequestError("Gufo did not confirm the text adapter update.")
+        return {"success": True}
+
     def _read_output(self, child):
         with child.stdout:
             while line := child.stdout.readline(4096):
@@ -164,8 +321,7 @@ class ProcessManager:
                         self.logs.append(line.rstrip("\r\n"))
 
     def _watch(self, child, host, port, model_name):
-        # Local probes must not inherit HTTP proxy settings from the user's shell.
-        client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        client = _local_http_opener()
         next_metrics_poll = 0.0
         previous_metrics = None
         previous_metrics_at = 0.0

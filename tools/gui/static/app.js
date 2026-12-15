@@ -4,6 +4,7 @@ import { createSettingsForm, sameSettings } from "./settings-form.js";
 import { createPresets } from "./presets.js";
 import { initFilePicker } from "./file-picker.js";
 import { createRuntime } from "./runtime.js";
+import { createLiveAdapters } from "./live-adapters.js";
 import { confirmBusyAction } from "./busy-actions.js";
 import { createExtensionsDialog } from "./extensions-dialog.js";
 import { createSetupView } from "./setup.js";
@@ -15,7 +16,8 @@ let form, presets, extensionsDialog, setupView, defaultSettings, busy = false, c
 let currentView = "launcher", executableExists = true;
 let previewTimer, previewVersion = 0, copiedTimer;
 let extensionsTimer, extensionsVersion = 0, inspectedExecutable = null, extensionInfo = null;
-const runtime = createRuntime(updateControls);
+const liveAdapters = createLiveAdapters({ action: (callback) => action(callback) });
+const runtime = createRuntime(updateControls, liveAdapters);
 
 function isServerActive() {
   const state = runtime.state;
@@ -70,6 +72,7 @@ function updateControls() {
   presets?.render();
   extensionsDialog?.syncServerState();
   setupView?.syncServerState();
+  liveAdapters.sync({ busy, closed });
   updateInstallBanner();
   updateSetupPill();
   const different = active && state.running && form && !sameSettings(form.values(), state.running.settings);

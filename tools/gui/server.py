@@ -2,6 +2,7 @@
 
 import argparse
 import hmac
+import json
 import os
 from pathlib import Path
 import secrets
@@ -18,21 +19,55 @@ from command import build_command
 from extension_manager import ExtensionJobManager, list_catalog, parse_extension_source, validate_extension_name
 from extensions import clear_cache as clear_extensions_cache, inspect_executable
 from files import browse_directory
-from launcher_process import ProcessManager
+from launcher_process import AdapterRequestError, ProcessManager
 from models import MODEL_FAMILIES, SPECULATIVE_MODES
 from presets import (change_preset, export_presets, find_preset, import_presets, load_document,
                      new_document, resolved_settings, save_document)
-from settings import DEFAULTS, ROOT, settings_path, validate_settings
+from settings import (ADAPTER_INACTIVE_FLAG, ADAPTER_KINDS, DEFAULTS, ROOT, settings_path,
+                      validate_adapter_scale, validate_settings)
 from setup_manager import RESTART_EXIT_CODE, SetupJobManager
 
 
 # A backup of 100 presets exceeds the small default request limit.
+REQUEST_MAX_BYTES = 32768
 IMPORT_MAX_BYTES = 1024 * 1024
+
+
+def _request_limit(operation, limit=REQUEST_MAX_BYTES):
+    size = "1 MiB" if limit == IMPORT_MAX_BYTES else "32 KiB"
+    return {"bytes": limit, "message": f"{operation} is too large. The limit is {size} ({limit} bytes)."}
+
+
+REQUEST_LIMITS = {
+    "preview": _request_limit("Preview request"),
+    "start": _request_limit("Start request"),
+    "presets": _request_limit("Save request"),
+    "presets/import": _request_limit("Preset import request", IMPORT_MAX_BYTES),
+}
+
+
+def _validate_live_adapters(raw):
+    if not isinstance(raw, list):
+        raise ValueError("adapters: provide an array of scale updates.")
+    normalized = []
+    seen = set()
+    for entry in raw:
+        if not isinstance(entry, dict) or set(entry) != {"id", "scale"}:
+            raise ValueError("adapters: each entry must contain only id and scale.")
+        ident = entry["id"]
+        if type(ident) is not int or ident < 0:
+            raise ValueError("adapters: IDs must be nonnegative whole numbers.")
+        if ident in seen:
+            raise ValueError(f"adapters: duplicate ID {ident}.")
+        seen.add(ident)
+        scale = validate_adapter_scale(entry["scale"], f"Adapter #{ident} scale")
+        normalized.append({"id": ident, "scale": scale})
+    return normalized
 
 
 def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager=None, setup_manager=None):
     app = Flask(__name__)
-    app.config.update(MAX_CONTENT_LENGTH=32768, TRUSTED_HOSTS=["127.0.0.1", "localhost"])
+    app.config.update(MAX_CONTENT_LENGTH=REQUEST_MAX_BYTES, TRUSTED_HOSTS=["127.0.0.1", "localhost"])
     token = secrets.token_urlsafe(32)
     action_lock = threading.Lock()
     # Pairs each snapshot with its launch record; Stop does not hold it, so
@@ -78,11 +113,15 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
 
     @app.errorhandler(HTTPException)
     def http_error(error):
+        if error.code == 413:
+            limit = REQUEST_LIMITS.get(request.path.removeprefix("/api/"), _request_limit("Request"))
+            return jsonify(error=limit["message"]), 413
         return jsonify(error=error.description), error.code
 
     @app.get("/")
     def index():
-        return render_template("index.html", token=token)
+        return render_template("index.html", token=token, request_limits=REQUEST_LIMITS,
+                               adapter_kinds=ADAPTER_KINDS, inactive_flag=ADAPTER_INACTIVE_FLAG)
 
     @app.get("/logo.jpg")
     def logo():
@@ -280,7 +319,16 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
     @app.get("/api/presets/export")
     def export():
         with action_lock:
-            return jsonify(export_presets(document))
+            backup = export_presets(document)
+            compact = json.dumps({"data": backup, "revision": document["revision"]},
+                                 separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+            response = jsonify(backup)
+            if len(compact) > IMPORT_MAX_BYTES:
+                response.headers["X-Gufo-Export-Warning"] = (
+                    "This backup is too large to import in one request (over 1 MiB). "
+                    "The download itself is complete."
+                )
+            return response
 
     @app.post("/api/presets/import")
     def import_backup():
@@ -304,6 +352,42 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
         command = build_command(values, extension_info=inspect_executable(values["executable"]))
         display = subprocess.list2cmdline(command) if os.name == "nt" else shlex.join(command)
         return jsonify(command=display)
+
+    def _require_ready_pid(pid):
+        snapshot = manager.snapshot()
+        if snapshot.get("state") != "ready" or snapshot.get("pid") != pid:
+            abort(409, "The running Gufo server changed. Refresh the server state and try again.")
+
+    @app.get("/api/lora-adapters")
+    def lora_adapters():
+        raw_pid = request.args.get("pid", "")
+        if not raw_pid or not raw_pid.isascii() or not raw_pid.isdigit() or int(raw_pid) <= 0:
+            raise ValueError("pid: provide the running Gufo server's positive PID.")
+        pid = int(raw_pid)
+        with action_lock:
+            _require_ready_pid(pid)
+            try:
+                rows = manager.get_lora_adapters(pid)
+            except AdapterRequestError as exc:
+                return jsonify(error=exc.message), exc.status
+            return jsonify(pid=pid, adapters=rows)
+
+    @app.post("/api/lora-adapters")
+    def update_lora_adapters():
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict) or set(payload) != {"pid", "adapters"}:
+            raise ValueError("Provide the running Gufo server's PID and an explicit adapters array.")
+        pid = payload["pid"]
+        if type(pid) is not int or pid <= 0:
+            raise ValueError("pid: provide a positive whole number.")
+        adapters = _validate_live_adapters(payload["adapters"])
+        with action_lock:
+            _require_ready_pid(pid)
+            try:
+                acknowledgement = manager.post_lora_adapters(pid, adapters)
+            except AdapterRequestError as exc:
+                return jsonify(error=exc.message), exc.status
+            return jsonify(acknowledgement)
 
     @app.get("/api/status")
     def status():
@@ -359,8 +443,12 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
 def create_http_server(app, port):
     from waitress import create_server
 
+    # Keep waitress's transport cap above both Flask limits so over-limit
+    # requests reach the operation-specific 413 response, and bodies up to
+    # exactly 1 MiB are admitted to the import route.
     return create_server(app, host="127.0.0.1", port=port, threads=4,
-                         max_request_body_size=IMPORT_MAX_BYTES, clear_untrusted_proxy_headers=True)
+                         max_request_body_size=IMPORT_MAX_BYTES * 2,
+                         clear_untrusted_proxy_headers=True)
 
 
 def main():

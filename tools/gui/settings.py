@@ -6,6 +6,7 @@ import math
 import os
 from pathlib import Path
 import re
+import struct
 
 from models import MODEL_FAMILIES, REASONING_LEVELS, SPECULATIVE_MODES, validate_model_settings
 
@@ -14,6 +15,17 @@ ROOT = Path(__file__).resolve().parents[2]
 PATH_FIELDS = ("executable", "models_dir", "model", "mtp_model", "dflash_model", "dspark_model", "mmproj", "cache_disk_dir")
 PROVIDER_OPTION_NAME = re.compile(r"^--[a-z0-9][a-z0-9-]*$")
 MAX_PROVIDER_OPTIONS = 64
+MAX_TEXT_ADAPTERS = 32
+# Shared with the browser so the capability warnings follow command construction.
+ADAPTER_KINDS = {
+    "lora": {"label": "LoRA", "unit": "--lora", "scaled": "--lora-scaled"},
+    "steering_ablation": {"label": "Ablation", "scaled": "--steering-ablation"},
+    "steering_addition": {"label": "Addition", "scaled": "--steering-addition"},
+}
+ADAPTER_INACTIVE_FLAG = "--lora-init-without-apply"
+ADAPTER_FLAGS = frozenset(
+    spec[key] for spec in ADAPTER_KINDS.values() for key in ("unit", "scaled") if key in spec
+) | {ADAPTER_INACTIVE_FLAG}
 CORE_CLI_FLAGS = frozenset({
     "-h", "--help", "--host", "--port", "--sessions", "--model", "-m",
     "--context", "--max-tokens", "--think", "--served-model-name",
@@ -84,6 +96,8 @@ DEFAULTS = {
     "frequency_penalty": 0.0,
     "presence_penalty": 0.0,
     "speculative": "off",
+    "lora_adapters": [],
+    "lora_init_without_apply": False,
     "provider_options": {},
 }
 INTEGER_LIMITS = {
@@ -111,6 +125,67 @@ LEGACY_FIELDS = {"mtp", "mtp_policy", "mtp_draft_vocab", "prompt_lookup",
 def settings_path():
     base = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".config"))
     return base / "Gufo" / "launcher.json"
+
+
+def validate_adapter_scale(value, label="scale"):
+    """Accept any finite float32-representable number, preserving its original value."""
+    if type(value) not in (int, float):
+        raise ValueError(f"{label}: enter a number.")
+    try:
+        number = float(value)
+    except (OverflowError, ValueError):
+        raise ValueError(f"{label}: enter a finite number.") from None
+    if not math.isfinite(number):
+        raise ValueError(f"{label}: enter a finite number.")
+    try:
+        rounded = struct.unpack("<f", struct.pack("<f", number))[0]
+    except (OverflowError, struct.error):
+        raise ValueError(f"{label}: enter a finite 32-bit float.") from None
+    if not math.isfinite(rounded):
+        raise ValueError(f"{label}: enter a finite 32-bit float.")
+    if number != 0 and rounded == 0.0:
+        raise ValueError(f"{label}: magnitude is too small for a 32-bit float.")
+    return value
+
+
+def validate_lora_adapters(raw):
+    if not isinstance(raw, list):
+        raise ValueError("lora_adapters: expected a list of text adapters.")
+    if len(raw) > MAX_TEXT_ADAPTERS:
+        raise ValueError(f"lora_adapters: keep at most {MAX_TEXT_ADAPTERS} text adapters.")
+    normalized = []
+    for index, item in enumerate(raw):
+        label = f"Text adapter #{index}"
+        if not isinstance(item, dict):
+            raise ValueError(f"{label}: invalid adapter entry.")
+        unknown = sorted(set(item) - {"path", "scale", "kind"})
+        if unknown:
+            raise ValueError(f"{label}: unknown field {unknown[0]!r}.")
+        if "path" not in item:
+            raise ValueError(f"{label} path: enter a file path.")
+        raw_path = item["path"]
+        if not isinstance(raw_path, str) or any(ord(c) < 32 for c in raw_path):
+            raise ValueError(f"{label} path: enter a single line of text.")
+        text = raw_path.strip()
+        if not text:
+            raise ValueError(f"{label} path: enter a file path.")
+        try:
+            expanded = Path(text).expanduser()
+        except (OSError, RuntimeError):
+            raise ValueError(f"{label} path: use a full filesystem path.") from None
+        if not expanded.is_absolute():
+            raise ValueError(f"{label} path: use a full filesystem path.")
+        path = str(expanded)
+        if not path or any(ord(c) < 32 for c in path):
+            raise ValueError(f"{label} path: enter a single line of text.")
+        if "scale" not in item:
+            raise ValueError(f"{label} scale: enter a number.")
+        scale = validate_adapter_scale(item["scale"], f"{label} scale")
+        kind = item.get("kind", "lora")
+        if not isinstance(kind, str) or kind not in ADAPTER_KINDS:
+            raise ValueError(f"{label} kind: choose one of {', '.join(ADAPTER_KINDS)}.")
+        normalized.append({"path": path, "scale": scale, "kind": kind})
+    return normalized
 
 
 def validate_provider_options(raw):
@@ -166,8 +241,9 @@ def validate_settings(values):
         values = values | {"preserve_thinking": "on" if values["preserve_thinking"] else "off"}
     result = DEFAULTS | values
     result["provider_options"] = validate_provider_options(result["provider_options"])
+    result["lora_adapters"] = validate_lora_adapters(result["lora_adapters"])
     for key, default in DEFAULTS.items():
-        if key == "provider_options":
+        if key in ("provider_options", "lora_adapters"):
             continue
         value = result[key]
         if isinstance(default, str):
