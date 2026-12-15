@@ -1,132 +1,137 @@
-# Text Adapters (LoRA & Steering Vectors) Plan
+# Text adapters for Gufo-GUI
 
-Tracking plan for adding upstream Gufo text LoRA adapters (`#1535`–`#1538`, `#1681`, `#1956`–`#1968`, `#2036`–`#2040`) and text steering vectors (`#1978`) to Gufo-GUI while keeping the Launcher interface uncluttered and preserving full backward compatibility with older Gufo builds.
+Add LoRA adapters and steering vectors to the existing Launcher in two independently usable phases.
 
-## Decisions
+1. **Launch support.** Configure an ordered list in a preset, preview the command, and start Gufo. This phase works without any new runtime requests.
+2. **Live scales.** Change the running server’s default scales without restarting it. Keep these changes separate from the preset and next-launch form.
 
-1. **UI placement — collapsible Launcher card + conditional Server runtime controls:**
-   - Place adapter launch configuration inside a **collapsible `<details class="card">` ("Text adapters")** in the Launcher form (directly above **More options**), collapsed by default with a dynamic summary pill (e.g., `Off` or `2 configured · apply on start` / `2 configured · start inactive`).
-   - Keep the topbar cleanly at `Launcher` | `Setup` so presets, Start/Stop, dirty-state tracking, and Command preview stay unified on one screen without adding a third tab.
-   - When the running server reports registered adapters via `GET /lora-adapters`, reveal a compact **Active adapters** panel inside the **Server** card for live default-scale updates (`POST /lora-adapters`) without restarting Gufo. When no adapters are registered (or on older Gufo binaries), the Server card stays visually unchanged.
-2. **Unified ordered list for LoRA and steering vectors:**
-   - Upstream Gufo assigns 0-based adapter IDs (`0, 1, 2, …`) in a single unified CLI order across `--lora`, `--lora-scaled`, `--steering-ablation`, and `--steering-addition`, and exposes all of them together through `GET/POST /lora-adapters` and per-request `"lora"`.
-   - Model `lora_adapters` as a single ordered list of `{path, scale, kind}` entries (`kind`: `"lora"` default, `"steering_ablation"`, `"steering_addition"`), with a companion boolean `lora_init_without_apply` (`--lora-init-without-apply`).
-   - Supporting steering kinds in the same schema from day one prevents a future preset migration while keeping the default row simple (`LoRA` + file picker + scale `1`).
-3. **Backward compatibility with older Gufo checkouts:**
-   - When `lora_adapters` is empty, `build_command()` emits **no** adapter flags (including omitting `--lora-init-without-apply`), so older Gufo builds (such as commit `324bd708`) continue working untouched.
-   - `extensions.inspect_executable()` inspects `gufo serve llm --help` (which it already invokes) to report `capabilities.text_lora` and `capabilities.text_steering`. The UI displays an inline warning if adapters are configured against an executable that does not advertise those flags, without locking out presets or command previews.
-   - `ProcessManager._watch()` probes `GET /lora-adapters` only when `state == "ready"` and silently treats 404/network errors as unavailable (matching `/props`).
-4. **Preserve adapters when changing quantization / main model:**
-   - Unlike draft sidecars or `mmproj`, changing `Main model` does **not** wipe `lora_adapters` (users frequently swap between e.g. Q4 and Q8 checkpoints of the same model while keeping the same LoRAs). Users can remove individual rows or clear the list explicitly.
-5. **Non-blocking model family guidance:**
-   - Annotate curated families in `tools/gui/models.py` (`qwen38_27b`, `qwen38_flash_next`, `qwen4_35b_a3b`, `inkling_2_mini` supported; `deepseek_v4_flash` currently unsupported) to show helpful hints without hard-blocking launch, so future Gufo engine updates work immediately.
+Keep the Launcher and Setup tabs, current dependencies, and existing preset format. A launch without adapters must produce the same command and engine traffic as today.
 
----
+Upstream references include Gufo LoRA changes #1535–#1538, #1681, #1956–#1968 and #2036–#2040, and steering vectors in #1978. See the [CLI parser](gufo/src/cli/dispatch/src/lora.rs), [HTTP routes](gufo/src/serving/api/api_routes.cpp) and [text adapter contract](gufo/docs/internal/server.md#text-adapters) in the local Gufo checkout.
 
-## Data Model & Upstream Contracts
+## Phase 1 — Configure and launch
 
-### Preset Settings Schema (`tools/gui/settings.py`)
+### Launcher
 
-Stored per preset (excluded from `LAUNCHER_FIELDS` in `tools/gui/presets.py`, preserved across Export/Import, defaulted automatically when loading older `launcher.json` files without rewriting on load):
+Place a collapsed **Text adapters** card immediately above **More options** in [index.html](tools/gui/templates/index.html). Show **Off**, **2 configured**, or **2 configured · start inactive** in the summary. Keep warnings visible in the summary when the card is closed.
+
+```
+Text adapters                                      2 configured
+#0  LoRA       my-style.gguf     Choose    1.0    ↑  ↓  Remove
+#1  Addition   direction.gguf    Choose    0.5    ↑  ↓  Remove
+
++ Add adapter
+☐ Start with adapters inactive
+```
+
+- [ ] In [settings-form.js](tools/gui/static/settings-form.js), read rows in DOM order and restore them on preset load. Exclude `lora_adapters` from `scalarKeys`. Use the existing checkbox handling for `lora_init_without_apply`.
+- [ ] Default new rows to LoRA and scale `1`. Require a path and a numeric scale with `step="any"`. Reuse the [file picker](tools/gui/static/file-picker.js) with a unique input ID, `data-browse` and `data-kind="gguf"`. Show the filename and keep the full path editable.
+- [ ] Renumber from `#0` after moves and removals. Trigger the existing edit and preview flow for structural changes. Preserve rows across main model, quantization and family changes. Disable the inactive checkbox while empty and retain its saved value.
+- [ ] Extend `sameValue()` to compare arrays in order and objects by key and value. Editing a row must never mutate the saved preset or launch record. Reverting edits must clear the dirty indicator.
+- [ ] Capture `invalid` on the form and open the input’s nearest `<details>`. This covers native Start validation and `form.valid()` during Save. Identify the row and field in validation errors.
+- [ ] Use one hint, “Adapters must match your base model. Gufo checks compatibility when loading.” Leave [models.py](tools/gui/models.py) unchanged. Put details about memory residency and per-request overrides in the [launcher guide](tools/gui/README.md).
+
+### Presets and validation
+
+Add `lora_adapters: []` and `lora_init_without_apply: false` to [settings.py](tools/gui/settings.py) defaults. Both belong to the preset. Leave `LAUNCHER_FIELDS` and document versions unchanged. Older presets acquire defaults in memory without a write on load.
+
+Example preset fragment
 
 ```json
 {
   "lora_adapters": [
-    {
-      "path": "C:\\Models\\adapters\\my-lora.gguf",
-      "scale": 1.0,
-      "kind": "lora"
-    }
+    {"path": "C:\\Models\\my-style.gguf", "scale": 1, "kind": "lora"},
+    {"path": "C:\\Models\\direction.gguf", "scale": 0.5, "kind": "steering_addition"}
   ],
   "lora_init_without_apply": false
 }
 ```
 
-- **Max entries:** `MAX_LORA_ADAPTERS = 32` (keeps `launcher.json` and 32 KiB `POST /api/presets` payloads bounded).
-- **Entry validation (matching upstream `src/cli/dispatch/src/lora.rs`):**
-  - `path`: non-empty single-line string, absolute filesystem path (`Path(value).expanduser().is_absolute()`).
-  - `kind`: one of `"lora"`, `"steering_ablation"`, `"steering_addition"` (defaults to `"lora"` if omitted).
-  - `scale`: finite `int | float` (negative, zero, and positive values are all valid in Gufo), representable as a finite IEEE-754 float32 (`struct.pack("<f", scale)` does not overflow, and a nonzero input must not underflow to float32 `0.0`).
-- **`CORE_CLI_FLAGS` additions:** `--lora`, `--lora-scaled`, `--steering-ablation`, `--steering-addition`, `--lora-init-without-apply` (preventing collision with `provider_options`).
+- [ ] Validate up to 32 rows and return fresh normalized entries. Require `path` and `scale`. Default missing `kind` to `lora`. Reject unknown keys and kinds. Expand `~` and store the resulting absolute, nonempty, single-line path.
+- [ ] Share one scale validator between launch and live updates. Accept negative, zero and positive numbers. Reject booleans, non-numbers, nonfinite values, float32 overflow and nonzero values that round to float32 zero. Check with `struct.pack` and `struct.unpack`. Preserve the original number for preset editing.
+- [ ] Treat 32 as a usability limit. [server.py](tools/gui/server.py) limits ordinary requests to 32 KiB and imports to 1 MiB. Keep these limits and return a clear HTTP 413 message identifying the operation and limit. Test UTF-8 request sizes for preview, start, save and import. Warn on export if the compact import request would exceed the import limit, while still allowing the backup download.
 
-### CLI Flag Emission (`tools/gui/command.py`)
+### Existing adapter flags in Extension options
 
-Emit one flag per entry in exact list order so Gufo's 0-based IDs match `#0, #1, …` in the UI:
+Older presets may already store adapter flags in `provider_options`. [Preset validation](tools/gui/presets.py) checks every preset together, so rejecting a previously accepted flag can prevent the entire document from loading.
 
-- `kind == "lora"` and `scale == 1.0` → `--lora <csv_field(path)>`
-- `kind == "lora"` and `scale != 1.0` → `--lora-scaled <csv_field(f"{path}:{scale_str}")>`
-- `kind == "steering_ablation"` → `--steering-ablation <csv_field(f"{path}:{scale_str}")>`
-- `kind == "steering_addition"` → `--steering-addition <csv_field(f"{path}:{scale_str}")>`
-- `lora_init_without_apply == True` (when `lora_adapters` is non-empty) → `--lora-init-without-apply`
+- [ ] Define the five flags below once as `ADAPTER_FLAGS`. Exclude them from newly discovered extension controls alongside `CORE_CLI_FLAGS`. Keep them out of the unconditional rejection in `validate_provider_options()`.
+- [ ] Preserve existing values through load, save, export and import. When only legacy flags are present, retain the existing provider argument order and behavior. Show **Configured in Extension options** with instructions to remove those flags before switching to rows. Allow removal of the legacy checkbox as well as text values.
+- [ ] If both sources contain adapter flags, keep the preset readable and editable. Block preview and launch with a message naming the conflicting flags. Never merge, reorder, silently drop or guess how to convert legacy CSV values.
 
-**CSV quoting rule (`lora.rs` compatibility):** Gufo parses every adapter flag value as a CSV row (even when repeated once per file) and splits `PATH:SCALE` at the last `:`. Whenever a field contains `,` or `"`, wrap the entire field in `"` and double any embedded `"` (`""`). Windows drive letters (`C:\...`) require no special handling.
+### Command construction and executable support
 
-**File check (`check_files=True`):** Validate every entry with `check_gguf(entry["path"], f"Text adapter #{index}", sharded=False)` (existing single `.gguf` file with `GGUF` magic header).
+In [command.py](tools/gui/command.py), emit one flag and one argument per row in list order. Gufo assigns IDs across all kinds in that order. Keep duplicate paths and zero-scale entries.
 
-### Live Runtime Endpoints (`gufo serve llm`)
+| Kind | Scale | Flag | CSV field before escaping |
+| --- | --- | --- | --- |
+| `lora` | `1` | `--lora` | `PATH` |
+| `lora` | Any other | `--lora-scaled` | `PATH:SCALE` |
+| `steering_ablation` | Any | `--steering-ablation` | `PATH:SCALE` |
+| `steering_addition` | Any | `--steering-addition` | `PATH:SCALE` |
 
-- `GET /lora-adapters` → `[{"id": 0, "path": "...", "scale": 1.0, "task_name": "...", "prompt_prefix": "...", "steering": "ablation"|"addition" (optional)}]`
-- `POST /lora-adapters` → body `[{"id": 0, "scale": 0.5}]` (omitted IDs become `0`; `[]` resets all defaults to stock; invalid ID/duplicate/missing scale returns HTTP 400).
+- [ ] Append `--lora-init-without-apply` only for a nonempty list with the checkbox enabled. It sets all initial defaults to zero while preserving the configured scales. An empty list emits no new flags.
+- [ ] Use a round-trip-safe numeric string. Form the whole field first, then CSV-quote it if it contains a comma or double quote. Double embedded quotes. Gufo splits at the last colon, preserving Windows drive letters. Pass the result as one argv element and leave shell display quoting to the existing preview code.
+- [ ] On Start only, call `check_gguf(path, f"Text adapter #{index}", sharded=False)` for each row. This checks the file, suffix and header. Gufo validates the contents against the model.
+- [ ] In [extensions.py](tools/gui/extensions.py), parse the existing `serve llm --help` result and cache `adapter_flags` with the other inspection data. Return the exact advertised adapter flags, an empty list for successful help with none, or `null` if inspection failed or was skipped. Run no additional subprocess.
+- [ ] Show capability warnings only when adapter flags would be emitted. List just the required flags missing from help. A LoRA-only preset needs no steering support. If inspection failed, say support is unverified. Capability warnings never block Save, preview or Start.
 
----
+### Phase 1 acceptance tests
 
-## Implementation Checklist
+- [ ] **Settings and command** — cover mixed kinds, repeated paths, zero and negative scales, float32 boundaries, invalid rows, CSV punctuation, Windows paths, GGUF checks, inactive startup and unchanged argv with no adapters.
+- [ ] **Presets and extensions** — round-trip through save and backup, load old documents without rewriting, include a legacy flag in an unselected preset, test mixed-source conflicts, oversized requests and current, partial, older and unavailable help output.
+- [ ] **Launcher DOM** — add, browse, edit, reorder, remove, restore, change model, undo edits, verify summary and warnings, and open a collapsed invalid row on both Start and Save.
 
-### Phase 1: Backend Settings, Command Builder & Capability Detection
-- [ ] **`tools/gui/settings.py`**
-  - [ ] Add `--lora`, `--lora-scaled`, `--steering-ablation`, `--steering-addition`, `--lora-init-without-apply` to `CORE_CLI_FLAGS`.
-  - [ ] Add `lora_adapters: []` and `lora_init_without_apply: False` to `DEFAULTS`.
-  - [ ] Implement `validate_lora_adapters()` (list bounds, strict key set `{"path", "scale", "kind"}`, absolute single-line path, valid `kind`, finite non-underflowing float32 `scale`) and invoke it from `validate_settings()`.
-- [ ] **`tools/gui/command.py`**
-  - [ ] Add CSV-escaping helper for adapter arguments (handling commas, embedded quotes, and clean float formatting without trailing noise).
-  - [ ] Validate each adapter file with `check_gguf(..., sharded=False)` when `check_files=True`.
-  - [ ] Emit repeated `--lora` / `--lora-scaled` / `--steering-ablation` / `--steering-addition` flags in exact ID order, plus `--lora-init-without-apply` when enabled with at least one adapter.
-- [ ] **`tools/gui/extensions.py`**
-  - [ ] Parse `gufo serve llm --help` for `Text adapters:` flags and include `capabilities: {"text_lora": bool, "text_steering": bool}` in `inspect_executable()` output (defaulting both to `False` on older/unavailable binaries).
-- [ ] **`tools/gui/models.py`**
-  - [ ] Add non-blocking `text_adapters` metadata/hints per family (`qwen38_27b`, `qwen38_flash_next`, `qwen4_35b_a3b`, `inkling_2_mini` supported; `deepseek_v4_flash` unsupported note).
+## Phase 2 — Adjust live defaults
 
-### Phase 2: Live Runtime Polling & Scale Update Proxy
-- [ ] **`tools/gui/engine_props.py`**
-  - [ ] Add `fetch_lora_adapters(client, url)` (GET `/lora-adapters`, returns validated list or `None` on 404/error) and `post_lora_adapters(client, url, scales)` (POST `/lora-adapters`, surfaces Gufo's HTTP 400 JSON error message as `ValueError`).
-- [ ] **`tools/gui/launcher_process.py`**
-  - [ ] Track `self.lora_adapters` and active endpoint host/port (`connect_host`, `port`) on `ProcessManager`; clear on start/stop.
-  - [ ] Poll `GET /lora-adapters` alongside `/props` in `_watch()` when `state == "ready"`, and expose `"lora_adapters"` in `snapshot()`.
-  - [ ] Add `ProcessManager.update_lora_adapters(scales)` to POST updated default scales to the owned running Gufo process (using `urllib.request.ProxyHandler({})` with no shell proxy inheritance) and immediately refresh `self.lora_adapters`.
-- [ ] **`tools/gui/server.py`**
-  - [ ] Add `POST /api/lora-adapters` (protected by `X-Gufo-Token`, localhost `Origin`, and `action_lock`): validates `{"adapters": [{"id": int, "scale": float}]}` (non-negative unique int IDs, finite float32 scales), calls `manager.update_lora_adapters(...)`, and returns the refreshed status/adapter list.
+Inside **Server**, show **Active adapters** for a ready process with registered adapters, including those at scale zero. Show ID, filename with full path on hover, kind and editable scale. Provide **Apply scales**, **Reset to stock (0)** and **Refresh**. Omit task and prompt metadata.
 
-### Phase 3: Frontend Collapsible Launcher Card & Runtime Controls
-- [ ] **`tools/gui/templates/index.html`**
-  - [ ] Add `<details id="adapters-card" class="card advanced">` inside `<form id="settings-form">` above **More options**:
-    - Summary showing `"Text adapters"` + live summary text (e.g., `None configured` / `{count} configured` / `{count} configured · start inactive`).
-    - Capability warning banner (shown when adapters are configured but `extensions.capabilities.text_lora` or `text_steering` is `false`) and family hint line.
-    - Ordered adapter list container (`#lora-adapters-list`), **Add adapter** button, and **`--lora-init-without-apply`** checkbox (`#lora_init_without_apply`).
-    - Compact usage hint (0-based API IDs follow list order, VRAM stays resident even at scale `0`, MTP/DFlash2 keep stock weights, clients can override per request).
-  - [ ] Add a conditional **Active text adapters** block (`#runtime-adapters-section`, `hidden` when empty/unavailable) inside the **Server** card in `tools/gui/templates/index.html`:
-    - Displays each registered adapter's `#id`, filename (full path on hover), type badge (`LoRA` / `Ablation` / `Addition`), optional `task_name` / `prompt_prefix` metadata, and editable scale input.
-    - **Apply scales** and **Reset to stock (0)** buttons calling `POST /api/lora-adapters`, pausing input overwrites while the user is editing scales.
-- [ ] **`tools/gui/static/settings-form.js`**
-  - [ ] Update `sameValue()` to recursively compare arrays of plain objects so preset dirty-state and running-vs-form diff detection stay exact.
-  - [ ] Exclude `lora_adapters` from `scalarKeys`; manage ordered adapter rows (ID badge `#0, #1, …`, `Kind` select, path input + `data-browse` `data-kind="gguf"` button + filename preview, `Scale` numeric input, move up/down, remove).
-  - [ ] Disable `#lora_init_without_apply` (or visually mute it) when no adapters are added, while preserving its saved state cleanly.
-  - [ ] Update `valid()` to open `<details id="adapters-card">` automatically if an invalid adapter input fails form submission.
-  - [ ] Update `setExtensions()` / `update()` to display capability warnings and family hints.
-- [ ] **`tools/gui/static/runtime.js`** (or a dedicated `tools/gui/static/runtime-adapters.js` module)
-  - [ ] Render live `state.lora_adapters` in `#runtime-adapters-section`, preserve local unsaved scale edits across 1s status polls, and wire **Apply scales** / **Reset to stock (0)** with busy state and notice feedback.
-- [ ] **`tools/gui/static/style.css`**
-  - [ ] Style adapter rows (compact responsive grid for `#id`, kind, path + Choose, scale, reorder/remove controls) and the runtime adapters table in both light and dark themes.
-- [ ] **`tools/gui/static/locales/zh-CN.js`**
-  - [ ] Add Simplified Chinese translations for every new UI label, summary string, hint, warning, and validation message.
+### Fetch only when needed
 
-### Phase 4: Verification & Automated Tests
-- [ ] **Python unit & HTTP tests (`tests/tools/`)**
-  - [ ] `gui_engine_alignment_test.py` & `gui_config_test.py`: adapter validation (negative/zero/positive scales, float32 overflow/underflow rejection, non-absolute paths, max count, `CORE_CLI_FLAGS` rejection in `provider_options`), `build_command()` ID ordering, `--lora` vs `--lora-scaled`, `--steering-ablation` / `--steering-addition`, `--lora-init-without-apply`, CSV escaping for commas & quotes, Windows drive letters, GGUF header checks, and empty-list zero-flag compatibility.
-  - [ ] `gui_presets_test.py`: preset save/load, older preset migration without rewriting on load, and Export/Import round-trip with `lora_adapters`.
-  - [ ] `gui_extensions_test.py`: `--help` capability parsing for both older (no `Text adapters:` section) and current (`--lora-scaled` + `--steering-ablation`) Gufo outputs.
-  - [ ] `gui_process_test.py`, `gui_props_test.py`, `gui_server_test.py`: `GET /lora-adapters` polling + 404 fallback, `POST /api/lora-adapters` validation, auth/origin guards, proxy forwarding, and upstream HTTP 400 error propagation.
-- [ ] **Frontend DOM & i18n tests (`tests/tools/gui_dom_test.mjs`, `tests/tools/gui_runtime_dom_test.mjs`)**
-  - [ ] Adding, editing, reordering, removing adapter rows; ID badges updating in order; `sameSettings()` dirty tracking; collapsed summary pill updates; capability warning banner; preset restore; file picker `gguf` selection into dynamic adapter inputs.
-  - [ ] Live runtime adapter rendering, editing scales without poll clobbering, **Apply scales** / **Reset to stock (0)** calls, and full `zh-CN` translation coverage.
-- [ ] **Full test run**
-  - [ ] Run all Python tests (`tests/tools/*_test.py`) and Node DOM tests (`tests/tools/gui_dom_test.mjs`, `tests/tools/gui_runtime_dom_test.mjs`) and verify everything passes cleanly.
+Use the existing status changes in [runtime.js](tools/gui/static/runtime.js) to detect a ready launch. Read `state.running.settings`, since the user may already be editing a different preset. Keep the displayed rows and pending edits local to the panel.
+
+| Event | Behavior |
+| --- | --- |
+| Launch without adapter files | Skip adapter requests and hide the panel. |
+| First ready status for an adapter launch | Fetch once per tab for that PID. Include legacy file flags. |
+| Routine status polls | Leave rows, focus and unsaved edits untouched. |
+| Refresh | Fetch current defaults, confirming before discarding unsaved edits. |
+| Apply or Reset | POST once, then GET the authoritative list on success. |
+| Stop, failure or PID change | Clear rows and edits. Ignore late responses from the previous process. |
+| Launcher disconnected | Disable writes until the current process is verified again. |
+
+- [ ] Keep adapter requests out of `ProcessManager._watch()` and the one-second status payload. No background adapter timer or second backend cache. Changes from other clients appear on Refresh. Explain that Apply replaces all live defaults.
+- [ ] Hide the panel for an empty list or HTTP 404. On a transient read failure, offer Refresh without automatic retries. Preserve edits if a write fails. If the write succeeded but reloading failed, say so and offer Refresh without resending the write.
+- [ ] Reuse the existing busy and notice handling. Live changes affect future requests only. They must leave preset values, dirty state, command preview and `running.settings` untouched.
+
+### Launcher API and Gufo contract
+
+- [ ] Add `GET /api/lora-adapters?pid=…` and `POST /api/lora-adapters` in [server.py](tools/gui/server.py). Reuse the existing token and origin checks. Serialize with `action_lock` and verify the owned child is alive, ready and matches the expected PID before forwarding. Reject stale requests with HTTP 409.
+- [ ] In [ProcessManager](tools/gui/launcher_process.py), derive Gufo’s root `/lora-adapters` URL by removing the trailing `/v1` from `base_url`. Never accept an endpoint from the browser. Use the existing proxy-free local HTTP pattern, bounded reads and short timeouts. Keep network I/O outside the manager’s state lock.
+- [ ] Validate the GET listing and return the PID and rows. Gufo provides `id`, `path`, `scale` and optional `steering` (`ablation` or `addition`). An absent `steering` means LoRA. Render engine strings as text.
+- [ ] Require a positive integer PID and an explicit `adapters` array on POST. Never default a missing array to a reset. Require unique nonnegative integer IDs and validate each scale with the shared helper. Reject booleans. Forward only the array to Gufo and surface Gufo’s HTTP 400 message.
+- [ ] Return Gufo’s `{"success":true}` acknowledgment to the browser. The panel then issues one GET for the same PID, so it can report a refresh failure separately from a failed write.
+
+**Apply always sends the complete list.** Gufo sets omitted IDs to zero. If the user changes only adapter `#0` and `#1` should stay at `0.8`, send this launcher request.
+
+```json
+{"pid": 1234, "adapters": [{"id": 0, "scale": 0.5}, {"id": 1, "scale": 0.8}]}
+```
+
+**Reset** sends `{"pid":1234,"adapters":[]}`. Gufo receives `[]` and sets every default to zero. Files stay registered. In an individual text generation request, `"lora":[]` instead inherits the server defaults.
+
+### Phase 2 acceptance tests
+
+- [ ] **Process and HTTP** — verify zero adapter traffic without files, one initial fetch per ready PID, no periodic GETs, correct root URL, proxy bypass, token and origin checks, stale PID rejection, invalid entries, upstream 400, empty list, 404 and timeout handling.
+- [ ] **Runtime DOM** — edit one of two scales and verify both are posted, reset with `[]`, refresh after external changes, preserve edits across status polls and failed writes, and handle a successful write followed by a failed read.
+- [ ] **Lifecycle** — restart with a different file at the same ID. Reject a stale tab’s write and ignore late responses. Verify live changes never dirty the preset or alter the next launch.
+
+## Verification for each phase
+
+- [ ] Keep controls responsive in light and dark themes. Add [Simplified Chinese translations](tools/gui/static/locales/zh-CN.js) and test new labels, warnings and errors as each phase lands.
+- [ ] Extend the existing [GUI tests](tests/tools/) with fake engines and temporary presets. Run the focused tests during development, then the full suite from the repository root with the [GUI test environment](tools/gui/README.md) active. The DOM entry point imports the runtime tests.
+
+```sh
+python -m unittest discover -s tests/tools -p "*_test.py"
+node --experimental-vm-modules --test tests/tools/gui_dom_test.mjs
+```
