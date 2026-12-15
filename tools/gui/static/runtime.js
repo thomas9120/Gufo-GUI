@@ -3,13 +3,14 @@ import { $, api } from "./api.js";
 import { renderMetrics } from "./runtime-metrics.js";
 import { renderIdentity } from "./runtime-identity.js";
 
-export function createRuntime(onChange) {
+export function createRuntime(onChange, adapters = null) {
   let runtime = { state: "stopped" }, closed = false;
 
   function renderStatus(state) {
     runtime = state;
     renderMetrics(state);
     renderIdentity(state);
+    adapters?.onStatus(state);
     const active = state.pid != null || ["loading", "ready", "stopping"].includes(state.state);
     const launch = state.running;
     text($("running-preset"), launch ? "{state}: {name}{modified}" : "", launch ? {
@@ -50,6 +51,7 @@ export function createRuntime(onChange) {
       runtime = { ...runtime, state: "disconnected", metrics: null, props: null };
       renderMetrics(runtime);
       renderIdentity(runtime);
+      adapters?.onStatus(runtime);
       $("status").className = "status failed";
       text($("runtime-note"), "Cannot reach the launcher. {detail}", { detail: error.message });
     }
@@ -62,6 +64,7 @@ export function createRuntime(onChange) {
     poll,
     close() {
       closed = true;
+      adapters?.close();
       renderMetrics({ state: "stopped" });
       renderIdentity({ state: "stopped" });
       text($("status"), "Launcher closed");

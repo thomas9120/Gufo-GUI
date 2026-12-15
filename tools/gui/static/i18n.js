@@ -7,11 +7,15 @@ try {
   language = saved === "en" || saved === "zh-CN" ? saved : "en";
 } catch { /* Keep the interface usable when storage is blocked. */ }
 
-const errorPattern = /^(\{field\}:|\{label\}:|Port |Could not launch Gufo:|Gufo exited|Gufo could not|Cannot read saved settings|Keep between|Unsupported reasoning|\{name\} does not support|Request failed)/;
+const errorPattern = /^(\{field\}:|\{label\}:|Port |Could not launch Gufo:|Gufo exited|Gufo could not|Cannot read saved settings|Keep between|Unsupported reasoning|\{name\} does not support|Request failed|Text adapter #|Adapter #|Text adapters conflict|lora_adapters:|adapters:|Gufo returned|Scales applied|Could not load active adapters:|Could not check GitHub)/;
 const patterns = Object.entries(messages).filter(([key]) => key.includes("{") && errorPattern.test(key)).map(([key, value]) => {
   const names = [];
   const escaped = key.split(/(\{\w+\})/).map((part) => {
-    if (/^\{\w+\}$/.test(part)) { names.push(part.slice(1, -1)); return "([\\s\\S]*?)"; }
+    if (/^\{\w+\}$/.test(part)) {
+      names.push(part.slice(1, -1));
+      // A row label must not swallow the rest of a validation message.
+      return part === "{index}" ? "(\\d+)" : "([\\s\\S]*?)";
+    }
     return part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }).join("");
   return { pattern: new RegExp(`^${escaped}$`), names, value };

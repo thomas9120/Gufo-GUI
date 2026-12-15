@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <script src="/static/theme.js"></script>
   <meta name="gufo-token" content="{{ token }}">
+  <meta name="gufo-request-limits" content='{{ request_limits|tojson }}'>
   <title data-i18n="Gufo · Local launcher">Gufo · Local launcher</title>
   <link rel="icon" href="/logo.jpg">
   <link rel="stylesheet" href="/static/style.css">
@@ -130,6 +131,15 @@
           </section>
         </div>
       </div>
+      <details class="card advanced adapters-card" id="text-adapters-card"
+               data-kinds='{{ adapter_kinds|tojson }}' data-inactive-flag="{{ inactive_flag }}">
+        <summary><span class="i18n-text" data-i18n="Text adapters">Text adapters</span> <span id="adapters-summary" class="adapters-summary">Off</span><span id="adapters-warning" class="adapters-summary-warning" hidden></span><span id="adapters-capability-warning" class="adapters-summary-warning" hidden></span></summary>
+        <p id="adapters-legacy-note" class="adapters-legacy" hidden></p>
+        <div id="adapter-rows" class="adapter-rows"></div>
+        <button type="button" id="add-adapter" class="quiet adapter-add" data-i18n="+ Add adapter">+ Add adapter</button>
+        <label class="check-label adapter-inactive"><input id="lora_init_without_apply" name="lora_init_without_apply" type="checkbox"> <span data-i18n="Start with adapters inactive">Start with adapters inactive</span></label>
+        <p class="hint" data-i18n="Adapters must match your base model. Gufo checks compatibility when loading.">Adapters must match your base model. Gufo checks compatibility when loading.</p>
+      </details>
       <details class="card advanced"><summary><span class="i18n-text" data-i18n="More options">More options</span> <span data-i18n="Disk cache, sessions and repetition penalties">Disk cache, sessions and repetition penalties</span></summary>
         <label class="check-label"><input id="cache_disk" name="cache_disk" type="checkbox"> <span class="i18n-text" data-i18n="Enable disk continuation cache">Enable disk continuation cache</span></label>
         <p class="hint" data-i18n="Off by default. Reuses compatible snapshots after an engine restart. RAM caching works independently. Stop and Exit do not wait for pending disk writes; already written snapshots remain reusable.">Off by default. Reuses compatible snapshots after an engine restart. RAM caching works independently. Stop and Exit do not wait for pending disk writes; already written snapshots remain reusable.</p>
@@ -163,6 +173,17 @@
       <div class="connection"><span id="vision-chip" class="status" data-i18n="Vision: —">Vision: —</span></div>
       {% include "runtime-identity.html" %}
       <p class="hint" id="runtime-note" data-i18n="Start Gufo to connect your OpenAI-compatible client.">Start Gufo to connect your OpenAI-compatible client.</p>
+      <section id="live-adapters" class="live-adapters" hidden aria-labelledby="live-adapters-heading">
+        <div class="live-adapters-head"><h3 id="live-adapters-heading" data-i18n="Active adapters">Active adapters</h3></div>
+        <p class="hint" data-i18n="Apply replaces all live defaults for future requests. Saved presets, the next launch and the command preview are unchanged.">Apply replaces all live defaults for future requests. Saved presets, the next launch and the command preview are unchanged.</p>
+        <div id="live-adapter-rows" class="live-adapter-rows"></div>
+        <div class="live-adapters-actions">
+          <button type="button" id="apply-adapters" class="primary" data-i18n="Apply scales">Apply scales</button>
+          <button type="button" id="reset-adapters" class="quiet" data-i18n="Reset to stock (0)">Reset to stock (0)</button>
+          <button type="button" id="refresh-adapters" class="quiet" data-i18n="Refresh">Refresh</button>
+        </div>
+        <p id="live-adapters-status" class="hint" role="status"></p>
+      </section>
       <section class="performance" aria-labelledby="performance-heading">
         <h3 id="performance-heading" data-i18n="Performance">Performance</h3>
         <dl class="metrics-grid">

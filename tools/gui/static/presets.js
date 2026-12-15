@@ -1,5 +1,5 @@
 import { text } from "./i18n.js";
-import { $, api, notice } from "./api.js";
+import { $, api, apiWithHeaders, notice } from "./api.js";
 import { sameSettings } from "./settings-form.js";
 import { ask } from "./dialogs.js";
 
@@ -90,7 +90,7 @@ export function createPresets(initial, form, action, onChange) {
   }));
 
   $("export-presets").addEventListener("click", () => action(async () => {
-    const backup = await api("presets/export");
+    const { data: backup, headers } = await apiWithHeaders("presets/export");
     const link = Object.assign(window.document.createElement("a"), {
       href: URL.createObjectURL(new Blob([`${JSON.stringify(backup, null, 2)}
 `], { type: "application/json" })),
@@ -98,7 +98,12 @@ export function createPresets(initial, form, action, onChange) {
     });
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-    notice("Presets backed up: {count}. Unsaved form edits are not included.", true, { count: backup.presets.length });
+    if (headers.has("X-Gufo-Export-Warning")) {
+      notice("Presets backed up: {count}. Unsaved form edits are not included. This backup is too large to import in one request (over 1 MiB); the download is still complete.",
+        false, { count: backup.presets.length });
+    } else {
+      notice("Presets backed up: {count}. Unsaved form edits are not included.", true, { count: backup.presets.length });
+    }
   }));
 
   $("import-presets").addEventListener("click", () => $("import-file").click());

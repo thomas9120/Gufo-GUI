@@ -7,7 +7,7 @@ import re
 import subprocess
 import threading
 
-from settings import CORE_CLI_FLAGS, PROVIDER_OPTION_NAME
+from settings import ADAPTER_FLAGS, CORE_CLI_FLAGS, PROVIDER_OPTION_NAME
 
 
 _INSPECT_TIMEOUT_SECONDS = 5
@@ -138,7 +138,7 @@ def parse_provider_options_help(help_text):
         match = _HELP_OPTION_LINE.match(line)
         if match and raw_line.startswith("  ") and not raw_line.startswith("          "):
             flag, hint, rest = match.groups()
-            if not PROVIDER_OPTION_NAME.match(flag) or flag in CORE_CLI_FLAGS:
+            if not PROVIDER_OPTION_NAME.match(flag) or flag in CORE_CLI_FLAGS or flag in ADAPTER_FLAGS:
                 current = None
                 continue
             description = (rest or "").strip()
@@ -164,6 +164,30 @@ def parse_provider_options_help(help_text):
                     combined = combined[:suffix.start()].strip()
                 current["help"] = combined
     return options
+
+
+def parse_adapter_flags_help(help_text):
+    """Parse Gufo's `serve llm --help` Text adapters section in advertised order."""
+    if not isinstance(help_text, str) or not help_text:
+        return []
+    in_section = False
+    flags = []
+    for raw_line in help_text.splitlines():
+        line = raw_line.rstrip()
+        if not in_section:
+            if line.strip() == "Text adapters:":
+                in_section = True
+            continue
+        if not line:
+            continue
+        if _SECTION_HEADER.match(line):
+            break
+        match = _HELP_OPTION_LINE.match(line)
+        if match and raw_line.startswith("  ") and not raw_line.startswith("          "):
+            flag = match.group(1)
+            if PROVIDER_OPTION_NAME.match(flag) and flag not in flags:
+                flags.append(flag)
+    return flags
 
 
 def _run_gufo(executable, arguments):
@@ -201,11 +225,12 @@ def _empty_result(executable, error=""):
         "providers": [],
         "options": [],
         "draft_options": {},
+        "adapter_flags": None,
         "sdk": {"present": False, "build_id": ""},
     }
 
 
-def _merge_discovery(executable, diagnose, help_options, store_data, sdk=None):
+def _merge_discovery(executable, diagnose, help_options, store_data, sdk=None, adapter_flags=None):
     installed_map = store_data["installed"]
     manifests = store_data["manifests"]
 
@@ -232,7 +257,8 @@ def _merge_discovery(executable, diagnose, help_options, store_data, sdk=None):
                 continue
             flag = opt.get("name")
             opt_type = opt.get("type")
-            if not isinstance(flag, str) or not PROVIDER_OPTION_NAME.match(flag) or flag in CORE_CLI_FLAGS:
+            if (not isinstance(flag, str) or not PROVIDER_OPTION_NAME.match(flag)
+                    or flag in CORE_CLI_FLAGS or flag in ADAPTER_FLAGS):
                 continue
             if opt_type not in _OPTION_TYPES:
                 opt_type = "string"
@@ -359,6 +385,7 @@ def _merge_discovery(executable, diagnose, help_options, store_data, sdk=None):
         "providers": providers_out,
         "options": options_out,
         "draft_options": active_draft_options,
+        "adapter_flags": list(adapter_flags) if adapter_flags is not None else None,
         "sdk": sdk or {"present": False, "build_id": ""},
     }
 
@@ -402,15 +429,20 @@ def inspect_executable(executable, *, refresh=False, store_dir=None):
                 result = _empty_result(str(exe_path), "Extension diagnostics returned invalid JSON.")
             else:
                 help_options = []
+                adapter_flags = None
                 try:
                     help_proc = _run_gufo(exe_path, ["serve", "llm", "--help"])
-                    if help_proc.returncode == 0:
-                        help_options = parse_provider_options_help(help_proc.stdout)
                 except (OSError, subprocess.SubprocessError):
                     pass
+                else:
+                    if help_proc.returncode == 0:
+                        help_options = parse_provider_options_help(help_proc.stdout)
+                        adapter_flags = parse_adapter_flags_help(help_proc.stdout)
                 sdk = _locate_sdk(exe_path)
                 store_data = read_local_store(resolved_store, build_id=sdk["build_id"])
-                result = _merge_discovery(exe_path, diagnose, help_options, store_data, sdk=sdk)
+                result = _merge_discovery(
+                    exe_path, diagnose, help_options, store_data, sdk=sdk, adapter_flags=adapter_flags
+                )
 
     with _CACHE_LOCK:
         if len(_CACHE) >= _CACHE_LIMIT:

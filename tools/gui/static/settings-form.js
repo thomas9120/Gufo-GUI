@@ -1,12 +1,20 @@
 import { t, text, rawText, option } from "./i18n.js";
 import { $ } from "./api.js";
+import { adapterFlags, adapterKinds, inactiveFlag, legacyAdapterFlags } from "./adapter-options.js";
 
 function sameValue(left, right) {
   if (left === right) return true;
-  if (!left || !right || typeof left !== "object" || typeof right !== "object"
-      || Array.isArray(left) || Array.isArray(right)) return false;
+  if (typeof left === "number" && typeof right === "number") {
+    return Number.isNaN(left) && Number.isNaN(right);
+  }
+  if (!left || !right || typeof left !== "object" || typeof right !== "object") return false;
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return Array.isArray(left) && Array.isArray(right)
+      && left.length === right.length && left.every((item, index) => sameValue(item, right[index]));
+  }
   const keys = Object.keys(left);
-  return keys.length === Object.keys(right).length && keys.every((key) => left[key] === right[key]);
+  return keys.length === Object.keys(right).length
+    && keys.every((key) => Object.prototype.hasOwnProperty.call(right, key) && sameValue(left[key], right[key]));
 }
 
 export function sameSettings(left, right) {
@@ -16,15 +24,205 @@ export function sameSettings(left, right) {
 
 export function createSettingsForm(initial, families, modes, onEdit, initialExtensions = null) {
   const element = $("settings-form");
-  const scalarKeys = Object.keys(initial).filter((key) => key !== "provider_options");
+  const scalarKeys = Object.keys(initial).filter((key) => key !== "provider_options" && key !== "lora_adapters");
   let previousModel = initial.model;
   let previousFamily = initial.model_family;
   let extensionInfo = initialExtensions || {
     available: false, error: "", extensions: [], excluded: [], providers: [], options: [], draft_options: {},
   };
   let providerValues = { ...(initial.provider_options || {}) };
+  let adapterInputSequence = 0;
 
   $("model_family").replaceChildren(...Object.entries(families).map(([id, family]) => option(family.label, id)));
+
+  function adapterRowElements() {
+    const container = $("adapter-rows");
+    return container ? Array.from(container.querySelectorAll("[data-adapter-row]")) : [];
+  }
+
+  function readAdapterRows() {
+    return adapterRowElements().map((row) => {
+      const pathInput = row.querySelector('[data-adapter-field="path"]');
+      const scaleInput = row.querySelector('[data-adapter-field="scale"]');
+      const kindSelect = row.querySelector('[data-adapter-field="kind"]');
+      return {
+        path: pathInput ? pathInput.value : "",
+        scale: scaleInput ? scaleInput.valueAsNumber : NaN,
+        kind: kindSelect ? kindSelect.value : "lora",
+      };
+    });
+  }
+
+  function renumberAdapterRows() {
+    adapterRowElements().forEach((row, index) => {
+      const badge = row.querySelector(".adapter-index");
+      if (badge) rawText(badge, `#${index}`);
+    });
+  }
+
+  function createAdapterRow(entry, index) {
+    const row = document.createElement("div");
+    row.className = "adapter-row";
+    row.dataset.adapterRow = "";
+
+    const badge = document.createElement("span");
+    badge.className = "adapter-index";
+    rawText(badge, `#${index}`);
+
+    const kind = document.createElement("select");
+    kind.className = "adapter-kind";
+    kind.dataset.adapterField = "kind";
+    kind.setAttribute("data-i18n-aria-label", "Adapter kind");
+    kind.setAttribute("aria-label", t("Adapter kind"));
+    kind.replaceChildren(...Object.entries(adapterKinds).map(([value, spec]) => option(spec.label, value)));
+    kind.value = Object.hasOwn(adapterKinds, entry.kind) ? entry.kind : "lora";
+
+    const inputId = `adapter-path-${++adapterInputSequence}`;
+    const pathGroup = document.createElement("div");
+    pathGroup.className = "adapter-path";
+    const pathRow = document.createElement("div");
+    pathRow.className = "path-row";
+    const pathInput = document.createElement("input");
+    pathInput.type = "text";
+    pathInput.id = inputId;
+    pathInput.spellcheck = false;
+    pathInput.required = true;
+    pathInput.dataset.adapterField = "path";
+    pathInput.setAttribute("data-i18n-aria-label", "Adapter path");
+    pathInput.setAttribute("aria-label", t("Adapter path"));
+    pathInput.value = entry.path == null ? "" : String(entry.path);
+    const browse = document.createElement("button");
+    browse.type = "button";
+    browse.dataset.browse = inputId;
+    browse.dataset.kind = "gguf";
+    browse.setAttribute("data-i18n-aria-label", "Choose text adapter");
+    browse.setAttribute("aria-label", t("Choose text adapter"));
+    text(browse, "Choose");
+    pathRow.append(pathInput, browse);
+    const filename = document.createElement("p");
+    filename.className = "selected-file adapter-filename";
+    pathGroup.append(pathRow, filename);
+
+    const scaleInput = document.createElement("input");
+    scaleInput.type = "number";
+    scaleInput.step = "any";
+    scaleInput.required = true;
+    scaleInput.className = "adapter-scale";
+    scaleInput.dataset.adapterField = "scale";
+    scaleInput.setAttribute("data-i18n-aria-label", "Adapter scale");
+    scaleInput.setAttribute("aria-label", t("Adapter scale"));
+    scaleInput.value = entry.scale == null ? "1" : String(entry.scale);
+
+    const actions = document.createElement("div");
+    actions.className = "adapter-actions";
+    const up = document.createElement("button");
+    up.type = "button";
+    up.dataset.adapterAction = "up";
+    up.setAttribute("data-i18n-aria-label", "Move adapter up");
+    up.setAttribute("aria-label", t("Move adapter up"));
+    rawText(up, "↑");
+    const down = document.createElement("button");
+    down.type = "button";
+    down.dataset.adapterAction = "down";
+    down.setAttribute("data-i18n-aria-label", "Move adapter down");
+    down.setAttribute("aria-label", t("Move adapter down"));
+    rawText(down, "↓");
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.dataset.adapterAction = "remove";
+    text(remove, "Remove");
+    actions.append(up, down, remove);
+
+    row.append(badge, kind, pathGroup, scaleInput, actions);
+    return row;
+  }
+
+  function renderAdapterRows(entries) {
+    const container = $("adapter-rows");
+    if (!container) return;
+    const list = Array.isArray(entries) ? entries : [];
+    container.replaceChildren(...list.map((entry, index) => {
+      const safe = entry && typeof entry === "object" ? entry : {};
+      return createAdapterRow(safe, index);
+    }));
+    renumberAdapterRows();
+  }
+
+  function adapterStatus(rows) {
+    const legacyFlags = legacyAdapterFlags(providerValues);
+    const required = new Set();
+    for (const row of rows) {
+      const spec = adapterKinds[row.kind];
+      required.add(row.scale === 1 && spec.unit ? spec.unit : spec.scaled);
+    }
+    if (rows.length && $("lora_init_without_apply")?.checked) required.add(inactiveFlag);
+    for (const flag of legacyFlags) required.add(flag);
+    return { legacyFlags, required: Array.from(required) };
+  }
+
+  function renderAdapterSummary(rows) {
+    const summary = $("adapters-summary");
+    const warning = $("adapters-warning");
+    const capability = $("adapters-capability-warning");
+    const legacyNote = $("adapters-legacy-note");
+    if (!summary) return;
+    const count = rows.length;
+    if (count === 0) {
+      text(summary, "Off");
+    } else if ($("lora_init_without_apply")?.checked) {
+      text(summary, "{count} configured · start inactive", { count });
+    } else {
+      text(summary, "{count} configured", { count });
+    }
+    const { legacyFlags, required } = adapterStatus(rows);
+    if (warning) {
+      if (legacyFlags.length && count > 0) {
+        text(warning, "Adapter rows conflict with legacy flags in Extension options: {flags}. Remove those flags before previewing or launching.", {
+          flags: legacyFlags.join(", "),
+        });
+        warning.hidden = false;
+      } else if (legacyFlags.length) {
+        text(warning, "Configured in Extension options: remove those flags before switching to adapter rows.");
+        warning.hidden = false;
+      } else {
+        text(warning, "");
+        warning.hidden = true;
+      }
+    }
+    if (capability) {
+      let key = "";
+      let values = {};
+      if (required.length) {
+        if (!extensionInfo?.available || !Array.isArray(extensionInfo?.adapter_flags)) {
+          key = "Adapter support is unverified because this Gufo executable could not be inspected.";
+        } else {
+          const missing = required.filter((flag) => !extensionInfo.adapter_flags.includes(flag));
+          if (missing.length) {
+            key = "Selected Gufo executable does not advertise: {flags}. Update Gufo to use these text adapters.";
+            values = { flags: missing.join(", ") };
+          }
+        }
+      }
+      if (key) {
+        text(capability, key, values);
+        capability.hidden = false;
+      } else {
+        text(capability, "");
+        capability.hidden = true;
+      }
+    }
+    if (legacyNote) {
+      if (legacyFlags.length) {
+        text(legacyNote, "Configured in Extension options: {flags}. Remove those flags from Extension options before switching to adapter rows.", {
+          flags: legacyFlags.join(", "),
+        });
+        legacyNote.hidden = false;
+      } else {
+        text(legacyNote, "");
+        legacyNote.hidden = true;
+      }
+    }
+  }
 
   function readProviderOptions() {
     const result = {};
@@ -55,6 +253,7 @@ export function createSettingsForm(initial, families, modes, onEdit, initialExte
       const input = $(key);
       return [key, input.type === "checkbox" ? input.checked : input.type === "number" ? input.valueAsNumber : input.value];
     }));
+    data.lora_adapters = readAdapterRows();
     data.provider_options = readProviderOptions();
     return data;
   }
@@ -98,7 +297,7 @@ export function createSettingsForm(initial, families, modes, onEdit, initialExte
     const section = $("extension-options-section");
     const list = $("extension-options-list");
     if (!section || !list) return;
-    const known = extensionInfo?.options || [];
+    const known = (extensionInfo?.options || []).filter((opt) => !adapterFlags.has(opt.name));
     const knownFlags = new Set(known.map((opt) => opt.name));
     const unknownFlags = Object.keys(providerValues).filter((flag) => !knownFlags.has(flag)).sort();
     const items = [
@@ -136,7 +335,15 @@ export function createSettingsForm(initial, families, modes, onEdit, initialExte
         code.textContent = opt.name;
         label.append(input, code);
         appendOptionBadges(label, opt);
-        row.append(label);
+        if (opt.unknown) {
+          const head = document.createElement("div");
+          head.className = "ext-option-head";
+          head.append(label);
+          head.append(removeOptionButton(opt));
+          row.append(head);
+        } else {
+          row.append(label);
+        }
       } else {
         const head = document.createElement("div");
         head.className = "ext-option-head";
@@ -147,19 +354,7 @@ export function createSettingsForm(initial, families, modes, onEdit, initialExte
         label.append(code);
         appendOptionBadges(label, opt);
         head.append(label);
-        if (opt.unknown) {
-          const remove = document.createElement("button");
-          remove.type = "button";
-          remove.className = "quiet ext-remove";
-          text(remove, "Remove");
-          remove.addEventListener("click", () => {
-            delete providerValues[opt.name];
-            renderProviderOptions();
-            update();
-            onEdit();
-          });
-          head.append(remove);
-        }
+        if (opt.unknown) head.append(removeOptionButton(opt));
         row.append(head);
 
         const input = document.createElement("input");
@@ -201,6 +396,11 @@ export function createSettingsForm(initial, families, modes, onEdit, initialExte
         hint.className = "hint";
         rawText(hint, opt.help);
         row.append(hint);
+      } else if (opt.unknown && adapterFlags.has(opt.name)) {
+        const hint = document.createElement("p");
+        hint.className = "hint";
+        text(hint, "Configured in Extension options. Remove this flag before switching to adapter rows.");
+        row.append(hint);
       } else if (opt.unknown) {
         const hint = document.createElement("p");
         hint.className = "hint";
@@ -210,6 +410,20 @@ export function createSettingsForm(initial, families, modes, onEdit, initialExte
       return row;
     });
     list.replaceChildren(...nodes);
+  }
+
+  function removeOptionButton(opt) {
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "quiet ext-remove";
+    text(remove, "Remove");
+    remove.addEventListener("click", () => {
+      delete providerValues[opt.name];
+      renderProviderOptions();
+      update();
+      onEdit();
+    });
+    return remove;
   }
 
   function appendOptionBadges(container, opt) {
@@ -275,6 +489,25 @@ export function createSettingsForm(initial, families, modes, onEdit, initialExte
       const preview = $(`${input.id}-filename`);
       if (preview) preview.textContent = input.value.split(/[\\/]/).pop();
     }
+    const rows = adapterRowElements();
+    for (const row of rows) {
+      const input = row.querySelector('[data-adapter-field="path"]');
+      const preview = row.querySelector(".adapter-filename");
+      if (input && preview) {
+        input.title = input.value;
+        preview.title = input.value;
+        const trimmed = input.value.replace(/[\\/]+$/, "");
+        preview.textContent = trimmed.split(/[\\/]/).pop() || input.value;
+      }
+    }
+    const inactive = $("lora_init_without_apply");
+    if (inactive) inactive.disabled = rows.length === 0;
+    renderAdapterSummary(rows.map((row) => {
+      const kind = row.querySelector('[data-adapter-field="kind"]')?.value || "lora";
+      const scaleInput = row.querySelector('[data-adapter-field="scale"]');
+      const scale = scaleInput ? (scaleInput.value === "" ? NaN : scaleInput.valueAsNumber) : NaN;
+      return { kind, scale };
+    }));
   }
 
   function apply(settings) {
@@ -285,6 +518,7 @@ export function createSettingsForm(initial, families, modes, onEdit, initialExte
       if ($(key).type === "checkbox") $(key).checked = settings[key];
       else $(key).value = settings[key];
     }
+    renderAdapterRows(settings.lora_adapters || []);
     providerValues = { ...(settings.provider_options || {}) };
     renderProviderOptions();
     previousModel = settings.model;
@@ -330,6 +564,41 @@ export function createSettingsForm(initial, families, modes, onEdit, initialExte
 
   element.addEventListener("input", edited);
   element.addEventListener("change", edited);
+  element.addEventListener("invalid", (event) => {
+    const details = event.target?.closest?.("details");
+    if (details) details.open = true;
+  }, true);
+
+  function structureEdited() {
+    renumberAdapterRows();
+    edited();
+  }
+
+  $("add-adapter")?.addEventListener("click", () => {
+    const container = $("adapter-rows");
+    if (!container) return;
+    const row = createAdapterRow({ path: "", scale: 1, kind: "lora" }, adapterRowElements().length);
+    container.append(row);
+    structureEdited();
+  });
+  $("adapter-rows")?.addEventListener("click", (event) => {
+    const button = event.target?.closest?.("[data-adapter-action]");
+    if (!button) return;
+    const row = button.closest("[data-adapter-row]");
+    if (!row) return;
+    const action = button.dataset.adapterAction;
+    if (action === "up" && row.previousElementSibling) {
+      row.parentNode.insertBefore(row, row.previousElementSibling);
+    } else if (action === "down" && row.nextElementSibling) {
+      row.parentNode.insertBefore(row.nextElementSibling, row);
+    } else if (action === "remove") {
+      row.remove();
+    } else {
+      return;
+    }
+    structureEdited();
+  });
+
   $("family-defaults").addEventListener("click", () => {
     apply({ ...values(), ...families[$("model_family").value].defaults });
     onEdit();
@@ -340,12 +609,20 @@ export function createSettingsForm(initial, families, modes, onEdit, initialExte
     if (element.checkValidity()) return true;
     const input = element.querySelector("input:invalid, select:invalid");
     const label = input.labels?.[0];
-    const field = input.dataset.providerOption
-      || label?.dataset.i18n || label?.querySelector("[data-i18n]")?.dataset.i18n || input.id;
+    const row = input.closest?.("[data-adapter-row]");
+    let field;
+    if (row) {
+      const index = adapterRowElements().indexOf(row);
+      field = `Text adapter #${index} ${input.dataset.adapterField || "value"}`;
+    } else {
+      field = input.dataset.providerOption
+        || label?.dataset.i18n || label?.querySelector("[data-i18n]")?.dataset.i18n || input.id;
+    }
     const message = input.validity.valueMissing ? "{field}: enter a value."
-      : input.validity.rangeUnderflow || input.validity.rangeOverflow
-        ? "{field}: enter a number from {low} to {high}."
-        : "{field}: enter a valid value.";
+      : input.validity.badInput ? "{field}: enter a valid number."
+        : input.validity.rangeUnderflow || input.validity.rangeOverflow
+          ? "{field}: enter a number from {low} to {high}."
+          : "{field}: enter a valid value.";
     // Keep the source message so an existing notice follows language changes.
     throw Object.assign(new Error(message), { i18nValues: { field, low: input.min, high: input.max } });
   } };

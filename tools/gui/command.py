@@ -4,7 +4,7 @@ from pathlib import Path
 
 from files import check_gguf
 from models import MODEL_FAMILIES
-from settings import validate_settings
+from settings import ADAPTER_FLAGS, ADAPTER_INACTIVE_FLAG, ADAPTER_KINDS, validate_settings
 
 
 CLI_FIELDS = (
@@ -35,8 +35,36 @@ def selected_draft(settings):
     return None
 
 
+def _adapter_scale_text(scale):
+    """Round-trip-safe numeric text for Gufo's float32 scale parser."""
+    return str(scale) if type(scale) is int else repr(float(scale))
+
+
+def _adapter_csv_field(field):
+    if "," in field or '"' in field:
+        return '"' + field.replace('"', '""') + '"'
+    return field
+
+
+def adapter_argument(row):
+    """Return the flag and single CSV argv field for one configured adapter row."""
+    path = row["path"]
+    scale = row["scale"]
+    spec = ADAPTER_KINDS[row["kind"]]
+    if scale == 1 and "unit" in spec:
+        return spec["unit"], _adapter_csv_field(path)
+    return spec["scaled"], _adapter_csv_field(f"{path}:{_adapter_scale_text(scale)}")
+
+
 def build_command(values, *, check_files=False, extension_info=None):
     settings = validate_settings(values)
+    legacy_adapter_flags = sorted(set(settings["provider_options"]) & ADAPTER_FLAGS)
+    if settings["lora_adapters"] and legacy_adapter_flags:
+        raise ValueError(
+            "Text adapters conflict with adapter flags in Extension options: "
+            + ", ".join(legacy_adapter_flags)
+            + ". Remove those flags from Extension options before using adapter rows."
+        )
     option_specs = {
         opt["name"]: opt for opt in (extension_info or {}).get("options", [])
         if isinstance(opt, dict) and isinstance(opt.get("name"), str)
@@ -57,6 +85,8 @@ def build_command(values, *, check_files=False, extension_info=None):
             directory = Path(settings["cache_disk_dir"])
             if any(path.exists() and not path.is_dir() for path in (directory, *directory.parents)):
                 raise ValueError("Disk cache: choose a folder, not a file.")
+        for index, row in enumerate(settings["lora_adapters"]):
+            check_gguf(row["path"], f"Text adapter #{index}", sharded=False)
     provider_args = []
     for flag, value in settings["provider_options"].items():
         if flag in draft_options and settings["speculative"] != "off":
@@ -113,5 +143,10 @@ def build_command(values, *, check_files=False, extension_info=None):
     if draft is not None:
         mode = DRAFT_MODES[settings["speculative"]]
         command.extend([mode["flag"], draft])
+    for row in settings["lora_adapters"]:
+        flag, field = adapter_argument(row)
+        command.extend([flag, field])
+    if settings["lora_adapters"] and settings["lora_init_without_apply"]:
+        command.append(ADAPTER_INACTIVE_FLAG)
     command.extend(provider_args)
     return command

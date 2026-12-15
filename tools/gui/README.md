@@ -107,6 +107,33 @@ by default. Start checks filesystem paths, GGUF magic, split-file presence
 and numeric inputs; it cannot guarantee model compatibility or available VRAM.
 The command preview shows the native argument list. Logs retain 300 lines.
 
+**Text adapters** are saved per preset as an ordered list of LoRA adapters and
+steering-vector ablations or additions, each with a GGUF path and scale. Rows
+keep their order in the engine argument list, which assigns adapter IDs across
+all kinds. Gufo loads and validates adapter compatibility with the base model
+when the server starts; an incompatible file fails the load. Registered
+adapters stay resident in memory alongside the model for the life of the
+server, including when their default scale is zero, so leave room for them in
+memory planning. **Start with adapters inactive** registers the files with all
+default scales zero while preserving the scales saved in the preset.
+Older presets may still contain adapter flags in **Extension options**; those
+flags keep their previous argument order and cannot be combined with adapter
+rows in one launch. Use **Configured in Extension options** notices to remove
+them before switching to rows.
+
+Clients can override the server's default adapter selection per request with
+the `lora` field on Chat Completions, Responses and raw completions: a
+nonempty list replaces the defaults for that request, while an omitted or
+empty list inherits the server defaults. To select stock for a request, send a
+nonempty list with a registered ID at scale zero. Gufo caches prompts per
+adapter selection and validates more strictly than llama-server (unknown or
+duplicate IDs return an error). While a server is ready, the **Server** card's
+**Active adapters** panel shows the registered files and lets you edit their
+live default scales, apply the complete list, reset every default to zero, or
+refresh changes made by other clients. Applying replaces all live defaults for
+future requests only; it never edits the preset, the next launch or the
+command preview, and live defaults are not persisted across restarts.
+
 ## Development
 
 The launcher requires 64-bit Python 3.10+ and the packages in requirements.txt.
