@@ -68,6 +68,53 @@ class EngineAlignmentTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "does not support"):
                     validate_settings(values | {"model_family": family})
 
+    def test_deepseek_v41_flash_1214_metadata_sharded_weights_and_projector(self):
+        family_id = "deepseek_v4_flash"
+        family = MODEL_FAMILIES[family_id]
+        self.assertEqual(family["label"], "DeepSeek V4.1 Flash")
+        self.assertIn("DeepSeek-V4.1-Flash-1214-UD-IQ2_XXS-00001-of-00006.gguf", family["hint"])
+        self.assertIn("DeepSeek-V4.1-Flash-1214-UD-Q2_K_XL-00001-of-00007.gguf", family["hint"])
+        self.assertIn("DeepSeek-V4.1-Flash-1214-DSpark-draft-Q2K-Q4K.gguf", family["hint"])
+        self.assertNotIn("Text only", family["hint"])
+        self.assertIn("mmproj-BF16.gguf", family["projector_hint"])
+        self.assertIn("high effort", family["thinking_hint"])
+
+        values = {"model_family": family_id, **family["defaults"]}
+        with self.assertRaisesRegex(ValueError, "DeepSeek V4.1 Flash does not support"):
+            validate_settings(values | {"speculative": "mtp"})
+
+        with tempfile.TemporaryDirectory(prefix="gufo deepseek41 ") as directory:
+            root = Path(directory)
+            exe = root / "gufo.exe"
+            exe.touch()
+            shards = [root / f"DeepSeek-V4.1-Flash-1214-UD-Q2_K_XL-{i:05d}-of-00007.gguf"
+                      for i in range(1, 8)]
+            dspark = root / "DeepSeek-V4.1-Flash-1214-DSpark-draft-Q2K-Q4K.gguf"
+            projector = root / "mmproj-BF16.gguf"
+            for gguf in (*shards, dspark, projector):
+                gguf.write_bytes(b"GGUF")
+            configured = values | {
+                "executable": str(exe),
+                "model": str(shards[0]),
+                "speculative": "dspark",
+                "dspark_model": str(dspark),
+                "mmproj": str(projector),
+            }
+            path = root / "launcher.json"
+            save_document(path, new_document(configured))
+            restored = resolved_settings(load_document(path))
+            command = build_command(restored, check_files=True)
+            for flag, value in {
+                "--model": str(shards[0]),
+                "--speculative": "dspark",
+                "--dspark-model": str(dspark),
+                "--mmproj": str(projector),
+                "--think": "auto",
+            }.items():
+                self.assertEqual(command[command.index(flag) + 1], value)
+            for flag in ("--mtp-model", "--dflash-model", "--reasoning-effort", "--model-family"):
+                self.assertNotIn(flag, command)
+
     def test_inkling_defaults_and_optional_components_map_to_gufo_arguments(self):
         family = "inkling_2_mini"
         values = {"model_family": family, **MODEL_FAMILIES[family]["defaults"]}
