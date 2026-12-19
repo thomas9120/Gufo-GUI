@@ -467,14 +467,24 @@ export function createSettingsForm(initial, families, modes, onEdit, initialExte
         $(spec.options_id).disabled = mode !== id;
       }
     }
-    text($("speculative-hint"), optionalDraftModes.includes(mode)
+    const draftHint = optionalDraftModes.includes(mode)
       ? "Leave the draft file blank to use the model's built-in head, or select a matching GGUF."
-      : "Match the draft file to your main model.");
+      : "Match the draft file to your main model.";
+    text($("speculative-hint"), family.draft_hints?.[mode] || draftHint);
     $("reasoning_effort").disabled = $("think").value === "off";
     $("reasoning_budget").disabled = $("think").value === "off";
     $("cache_ram_gib").disabled = $("cache_ram_off").checked;
     $("disk-cache-options").disabled = !$("cache_disk").checked;
     text($("family-hint"), family.hint);
+    const warning = $("family-warning");
+    warning.hidden = !family.provider || !extensionInfo.available
+      || extensionInfo.providers?.some((provider) => provider.id === family.provider && provider.available);
+    if (!warning.hidden) {
+      text(warning, "The {provider} provider is unavailable in the selected Gufo build.", {
+        provider: family.provider,
+      });
+    }
+    $("projector-options").hidden = !!family.text_only;
     text($("mmproj-hint"), family.projector_hint || "Leave blank for Gufo to auto-detect a compatible projector.");
     text($("think").querySelector('[value="off"]'), family.thinking_off_label || "Off");
     text($("thinking-hint"), family.thinking_hint || "Auto uses the model default. Clients can override the level per request. The level is ignored while Thinking is Off.");
