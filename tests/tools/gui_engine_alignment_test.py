@@ -107,6 +107,50 @@ class EngineAlignmentTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Inkling 2 Mini does not support"):
             validate_settings(values | {"speculative": "mtp"})
 
+    def test_nemochonk_text_defaults_and_separate_mtp_sidecar(self):
+        family = "nemochonk_nano"
+        values = {"model_family": family, **MODEL_FAMILIES[family]["defaults"]}
+        for mode in ("dspark", "dflash2"):
+            with self.assertRaisesRegex(ValueError, "NemoChonk Nano 95B-A7B does not support"):
+                validate_settings(values | {"speculative": mode})
+
+        with tempfile.TemporaryDirectory(prefix="gufo nemochonk ") as directory:
+            root = Path(directory)
+            exe = root / "gufo"
+            exe.touch()
+            model = root / "NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00001-of-00002.gguf"
+            second = root / model.name.replace("00001", "00002")
+            mtp = root / "mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf"
+            model.write_bytes(b"GGUF")
+            values.update(executable=str(exe), model=str(model), mmproj=str(root / "unused.gguf"))
+            with self.assertRaisesRegex(ValueError, "Model: missing shard"):
+                build_command(values, check_files=True)
+            second.write_bytes(b"GGUF")
+            command = build_command(values, check_files=True)
+            expected = {"--model": str(model), "--served-model-name": "nemochonk-nano-95b-a7b-q4",
+                        "--think": "auto", "--temperature": "1.0", "--top-k": "0", "--top-p": "1.0",
+                        "--min-p": "0.005", "--speculative": "off"}
+            for flag, value in expected.items():
+                self.assertEqual(command[command.index(flag) + 1], value)
+            for flag in ("--mmproj", "--mtp-model", "--reasoning-effort"):
+                self.assertNotIn(flag, command)
+
+            values.update(speculative="mtp", reasoning_effort="max")
+            with self.assertRaisesRegex(ValueError, "MTP sidecar"):
+                build_command(values, check_files=True)
+            mtp.write_bytes(b"GGUF")
+            path = root / "launcher.json"
+            save_document(path, new_document(values | {"mtp_model": str(mtp)}))
+            restored = resolved_settings(load_document(path))
+            self.assertEqual(restored["model_family"], family)
+            command = build_command(restored, check_files=True)
+            for flag, value in {"--speculative": "mtp", "--mtp-model": str(mtp),
+                                "--reasoning-effort": "max"}.items():
+                self.assertEqual(command[command.index(flag) + 1], value)
+            self.assertNotIn("--mmproj", command)
+            mtp.unlink()
+            self.assertNotIn("--mtp-model", build_command(restored | {"speculative": "off"}, check_files=True))
+
     def test_qwen4_defaults_and_optional_mtp_file_map_to_gufo_arguments(self):
         family = "qwen4_35b_a3b"
         values = {"model_family": family, **MODEL_FAMILIES[family]["defaults"]}

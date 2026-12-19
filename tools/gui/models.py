@@ -35,6 +35,22 @@ MODEL_FAMILIES = {
         "thinking_off_label": "Lowest effort",
         "thinking_hint": "Auto uses high effort. Inkling may still emit a short thought at the lowest effort. Clients can override the level per request.",
     },
+    "nemochonk_nano": {
+        "label": "NemoChonk Nano 95B-A7B",
+        "provider": "nemochonk-nano",
+        "text_only": True,
+        "speculative": ("off", "mtp"),
+        "reasoning_effort": REASONING_LEVELS,
+        "defaults": {"think": "auto", "reasoning_effort": "auto",
+                     "served_model_name": "nemochonk-nano-95b-a7b-q4", "temperature": 1.0,
+                     "top_k": 0, "top_p": 1.0, "min_p": 0.005},
+        "hint": ("Text only. Keep both Unsloth UD-Q4_K_XL shards together and select "
+                 "NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00001-of-00002.gguf."),
+        "draft_hints": {"mtp": "MTP requires mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf."},
+        "thinking_off_label": "Lowest effort",
+        "thinking_hint": ("Auto uses high effort. Gufo maps the levels to low, high and max. "
+                          "NemoChonk may still reason at the lowest effort."),
+    },
     "qwen38_flash_next": {
         "label": "Qwen3.8-Flash-Next",
         "speculative": ("off", "mtp"),

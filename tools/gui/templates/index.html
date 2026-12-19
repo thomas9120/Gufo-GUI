@@ -52,6 +52,7 @@
           <label for="model_family" data-i18n="Model family">Model family</label>
           <select id="model_family" name="model_family"></select>
           <p id="family-hint" class="hint"></p>
+          <p id="family-warning" class="hint extensions-warning" role="status" hidden></p>
           <label for="models_dir" data-i18n="Models folder">Models folder</label>
           <div class="path-row"><input id="models_dir" name="models_dir" type="text" spellcheck="false"><button type="button" data-browse="models_dir" data-kind="models_folder" aria-label="Choose models folder" data-i18n="Browse" data-i18n-aria-label="Choose models folder">Browse</button></div>
           <p class="hint" data-i18n="Use your existing library. Files stay where they are.">Use your existing library. Files stay where they are.</p>
@@ -75,10 +76,12 @@
             <p id="dspark_model-filename" class="selected-file"></p>
           </div>
           <p id="speculative-hint" class="hint" data-i18n="Match the draft file to your main model.">Match the draft file to your main model.</p>
-          <label for="mmproj"><span class="i18n-text" data-i18n="Vision projector">Vision projector</span> <span class="optional" data-i18n="optional">optional</span></label>
-          <div class="path-row"><input id="mmproj" name="mmproj" type="text" spellcheck="false" aria-describedby="mmproj-hint"><button type="button" data-browse="mmproj" data-kind="gguf" aria-label="Choose vision projector" data-i18n="Choose" data-i18n-aria-label="Choose vision projector">Choose</button></div>
-          <p id="mmproj-filename" class="selected-file"></p>
-          <p id="mmproj-hint" class="hint"></p>
+          <div id="projector-options">
+            <label for="mmproj"><span class="i18n-text" data-i18n="Vision projector">Vision projector</span> <span class="optional" data-i18n="optional">optional</span></label>
+            <div class="path-row"><input id="mmproj" name="mmproj" type="text" spellcheck="false" aria-describedby="mmproj-hint"><button type="button" data-browse="mmproj" data-kind="gguf" aria-label="Choose vision projector" data-i18n="Choose" data-i18n-aria-label="Choose vision projector">Choose</button></div>
+            <p id="mmproj-filename" class="selected-file"></p>
+            <p id="mmproj-hint" class="hint"></p>
+          </div>
           <div class="divider"></div>
           <label for="executable" data-i18n="Gufo executable">Gufo executable</label>
           <div class="path-row"><input id="executable" name="executable" type="text" spellcheck="false" placeholder="…\build\release\gufo.exe"><button type="button" data-browse="executable" data-kind="executable" aria-label="Choose Gufo executable" data-i18n="Choose" data-i18n-aria-label="Choose Gufo executable">Choose</button></div>

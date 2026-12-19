@@ -583,6 +583,48 @@ test("Inkling 2 Mini offers both draft modes, projector guidance and opt-in defa
   assert.equal(env.$("think").querySelector('[value="off"]').textContent, "Off");
 });
 
+test("NemoChonk Nano uses a separate MTP file and reports missing engine support", async (t) => {
+  const env = await setup(t);
+  const { createSettingsForm } = await env.use("settings-form.js");
+  const { setLanguage } = await env.use("i18n.js");
+  const { settings, families, modes } = env.initial;
+  const form = createSettingsForm({ ...settings, model_family: "qwen4_35b_a3b", speculative: "mtp",
+    mmproj: "C:/models/mmproj.gguf" }, families, modes, () => {});
+  const warning = env.$("family-warning");
+  const mtp = env.$("mtp_model").closest("[data-speculative-file]");
+  edit(env, "model_family", "nemochonk_nano");
+  assert.equal(env.$("model_family").selectedOptions[0].textContent, "NemoChonk Nano 95B-A7B");
+  assert.deepEqual(Array.from(env.$("speculative").options, ({ value }) => value), ["off", "mtp"]);
+  assert.match(env.$("family-hint").textContent, /UD-Q4_K_XL-00001-of-00002\.gguf/);
+  assert.equal(env.$("projector-options").hidden, true);
+  assert.equal(env.$("think").querySelector('[value="off"]').textContent, "Lowest effort");
+  assert.match(env.$("thinking-hint").textContent, /low, high and max/);
+  assert.equal(mtp.hidden, false);
+  assert.equal(mtp.querySelector("[data-speculative-optional]").hidden, true);
+  const sidecar = "mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf";
+  assert.ok(env.$("speculative-hint").textContent.includes(sidecar));
+  edit(env, "mtp_model", `C:/models/${sidecar}`);
+  assert.equal(form.values().min_p, settings.min_p);
+  env.$("family-defaults").click();
+  assert.equal(form.values().min_p, 0.005);
+  assert.equal(form.values().served_model_name, "nemochonk-nano-95b-a7b-q4");
+  assert.equal(form.values().mtp_model, `C:/models/${sidecar}`);
+  assert.equal(warning.hidden, true);
+  form.setExtensions({ available: true, providers: [] });
+  assert.equal(warning.hidden, false);
+  assert.match(warning.textContent, /nemochonk-nano/);
+  setLanguage("zh-CN");
+  assert.match(env.$("family-hint").textContent, /仅支持文本/);
+  assert.match(env.$("speculative-hint").textContent, /需要选择/);
+  assert.match(warning.textContent, /所选/);
+  form.setExtensions({ available: true, providers: [{ id: "nemochonk-nano", available: true }] });
+  assert.equal(warning.hidden, true);
+  edit(env, "model_family", "qwen4_35b_a3b");
+  assert.equal(env.$("projector-options").hidden, false);
+  assert.equal(form.values().mmproj, "C:/models/mmproj.gguf");
+  assert.equal(mtp.querySelector("[data-speculative-optional]").hidden, false);
+});
+
 test("Qwen4 35B-A3B offers DFlash2 and optional MTP, projector guidance and defaults", async (t) => {
   const env = await setup(t);
   const { createSettingsForm } = await env.use("settings-form.js");
