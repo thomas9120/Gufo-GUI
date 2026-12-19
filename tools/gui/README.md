@@ -20,7 +20,7 @@ Older presets retain unlimited thinking until a budget is explicitly saved.
    an absolute path. For split models, select the first shard.
 2. Choose a model family and speculative mode. Use MTP for Flash-Next and
    Qwen4 35B-A3B, DFlash2 for Qwen4 35B-A3B, Qwen3.8-27B and Inkling 2 Mini on
-   current Gufo builds, or DSpark for DeepSeek V4 Flash and older Gufo builds
+   current Gufo builds, or DSpark for DeepSeek V4.1 Flash and older Gufo builds
    that support Inkling DSpark. Select the matching sidecar, draft, or support
    model, or choose Off; Qwen4 35B-A3B's MTP file is optional. Gufo checks
    compatibility when loading the selected files.
@@ -42,6 +42,18 @@ The GUI defaults to 32K context, one session, a 2,048-token output limit,
 temperature 1, top-p 0.95, top-k 20, and min-p 0. Choose settings appropriate
 for your model and available memory. Thinking and reasoning controls set
 server defaults; clients can override generation defaults per request.
+
+For **DeepSeek V4.1 Flash**, select the first shard of a 1214 GGUF—such as
+`DeepSeek-V4.1-Flash-1214-UD-IQ2_XXS-00001-of-00006.gguf` (6 shards, Strix Halo
+128 GiB), `DeepSeek-V4.1-Flash-1214-UD-Q2_K_XL-00001-of-00007.gguf` (7 shards),
+or `DeepSeek-V4.1-Flash-1214-UD-Q4_K_XL-00001-of-00009.gguf` (9 shards)—as the
+main model and add `mmproj-BF16.gguf` to accept images. For **DSpark**, select
+`DeepSeek-V4.1-Flash-1214-DSpark-draft-Q2K-Q4K.gguf` in the support model field.
+Extension-declared streaming options (`--stream-experts` and
+`--expert-cache-bytes`) appear under **Extension options** when the built-in
+`deepseek41flash` extension is present. Thinking defaults to `high` effort
+(`auto`); set Thinking to Off to disable it or lower the level to shorten it.
+See [Gufo's DeepSeek V4.1 Flash guide](https://github.com/gufo-org/gufo/blob/main/docs/models/deepseek-v4.1-flash.md).
 
 For **Inkling 2 Mini**, select `Inkling-2-Mini-UD-Q4_K_XL.gguf` as the main
 model and add `mmproj-BF16.gguf` to accept images. For DFlash2, select

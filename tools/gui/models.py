@@ -16,11 +16,17 @@ MODEL_FAMILIES = {
         "hint": "Choose options supported by your model. Gufo checks artifact compatibility when loading.",
     },
     "deepseek_v4_flash": {
-        "label": "DeepSeek V4 Flash",
+        "label": "DeepSeek V4.1 Flash",
         "speculative": ("off", "dspark"),
         "reasoning_effort": REASONING_LEVELS,
         "defaults": {"think": "auto", "reasoning_effort": "auto"},
-        "hint": "DSpark needs a matching DeepSeek V4 Flash support model. Text only; Gufo checks compatibility when loading.",
+        "hint": ("Select the first shard of a DeepSeek V4.1 Flash 1214 GGUF (such as "
+                 "DeepSeek-V4.1-Flash-1214-UD-IQ2_XXS-00001-of-00006.gguf or "
+                 "DeepSeek-V4.1-Flash-1214-UD-Q2_K_XL-00001-of-00007.gguf). For DSpark, select "
+                 "DeepSeek-V4.1-Flash-1214-DSpark-draft-Q2K-Q4K.gguf. Gufo checks compatibility when loading."),
+        "projector_hint": "Select mmproj-BF16.gguf from DeepSeek V4.1 Flash to accept images.",
+        "thinking_hint": ("Auto uses high effort. Set Thinking to Off to disable thinking, or lower the level to "
+                          "shorten it. Clients can override the level per request."),
     },
     "inkling_2_mini": {
         "label": "Inkling 2 Mini",

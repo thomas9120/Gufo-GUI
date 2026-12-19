@@ -542,6 +542,39 @@ test("DSpark, reasoning levels and RAM off survive form restoration", async (t) 
   assert.equal(form.values().speculative, "off");
 });
 
+test("DeepSeek V4.1 Flash shows 1214 guidance, projector hint, thinking hint, and Chinese translations", async (t) => {
+  const env = await setup(t);
+  const { createSettingsForm } = await env.use("settings-form.js");
+  const { setLanguage } = await env.use("i18n.js");
+  const { settings, families, modes } = env.initial;
+  const form = createSettingsForm({ ...settings, speculative: "mtp" }, families, modes, () => {});
+
+  edit(env, "model_family", "deepseek_v4_flash");
+  assert.equal(env.$("model_family").selectedOptions[0].textContent, "DeepSeek V4.1 Flash");
+  assert.deepEqual(Array.from(env.$("speculative").options, ({ value }) => value), ["off", "dspark"]);
+  assert.equal(form.values().speculative, "off");
+  assert.match(env.$("family-hint").textContent, /DeepSeek-V4\.1-Flash-1214-UD-IQ2_XXS-00001-of-00006\.gguf/);
+  assert.match(env.$("family-hint").textContent, /DeepSeek-V4\.1-Flash-1214-UD-Q2_K_XL-00001-of-00007\.gguf/);
+  assert.match(env.$("family-hint").textContent, /DeepSeek-V4\.1-Flash-1214-DSpark-draft-Q2K-Q4K\.gguf/);
+  assert.doesNotMatch(env.$("family-hint").textContent, /Text only/);
+  assert.match(env.$("mmproj-hint").textContent, /mmproj-BF16\.gguf/);
+  assert.match(env.$("mmproj-hint").textContent, /DeepSeek V4\.1 Flash/);
+  assert.match(env.$("thinking-hint").textContent, /high effort/);
+  assert.equal(env.$("think").querySelector('[value="off"]').textContent, "Off");
+
+  setLanguage("zh-CN");
+  assert.equal(env.$("model_family").selectedOptions[0].textContent, "DeepSeek V4.1 Flash");
+  assert.match(env.$("family-hint").textContent, /第一个分片/);
+  assert.match(env.$("family-hint").textContent, /DeepSeek-V4\.1-Flash-1214-UD-Q2_K_XL-00001-of-00007\.gguf/);
+  assert.match(env.$("mmproj-hint").textContent, /要接收图像/);
+  assert.match(env.$("thinking-hint").textContent, /高思考强度/);
+  setLanguage("en");
+
+  edit(env, "model_family", "generic");
+  assert.match(env.$("mmproj-hint").textContent, /auto-detect/);
+  assert.match(env.$("thinking-hint").textContent, /model default/);
+});
+
 test("Inkling 2 Mini offers both draft modes, projector guidance and opt-in defaults", async (t) => {
   const env = await setup(t);
   const { createSettingsForm } = await env.use("settings-form.js");
