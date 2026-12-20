@@ -154,9 +154,13 @@ class EngineAlignmentTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Inkling 2 Mini does not support"):
             validate_settings(values | {"speculative": "mtp"})
 
-    def test_nemochonk_text_defaults_and_separate_mtp_sidecar(self):
-        family = "nemochonk_nano"
-        values = {"model_family": family, **MODEL_FAMILIES[family]["defaults"]}
+    def test_nemochonk_defaults_projector_and_separate_mtp_sidecar(self):
+        family_id = "nemochonk_nano"
+        family = MODEL_FAMILIES[family_id]
+        self.assertFalse(family.get("text_only"))
+        self.assertNotIn("Text only", family["hint"])
+        self.assertIn("mmproj-BF16.gguf", family["projector_hint"])
+        values = {"model_family": family_id, **family["defaults"]}
         for mode in ("dspark", "dflash2"):
             with self.assertRaisesRegex(ValueError, "NemoChonk Nano 95B-A7B does not support"):
                 validate_settings(values | {"speculative": mode})
@@ -168,8 +172,9 @@ class EngineAlignmentTest(unittest.TestCase):
             model = root / "NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00001-of-00002.gguf"
             second = root / model.name.replace("00001", "00002")
             mtp = root / "mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf"
+            projector = root / "mmproj-BF16.gguf"
             model.write_bytes(b"GGUF")
-            values.update(executable=str(exe), model=str(model), mmproj=str(root / "unused.gguf"))
+            values.update(executable=str(exe), model=str(model))
             with self.assertRaisesRegex(ValueError, "Model: missing shard"):
                 build_command(values, check_files=True)
             second.write_bytes(b"GGUF")
@@ -182,19 +187,21 @@ class EngineAlignmentTest(unittest.TestCase):
             for flag in ("--mmproj", "--mtp-model", "--reasoning-effort"):
                 self.assertNotIn(flag, command)
 
-            values.update(speculative="mtp", reasoning_effort="max")
+            with self.assertRaisesRegex(ValueError, "Vision projector"):
+                build_command(values | {"mmproj": str(projector)}, check_files=True)
+            projector.write_bytes(b"GGUF")
+            values.update(speculative="mtp", reasoning_effort="max", mmproj=str(projector))
             with self.assertRaisesRegex(ValueError, "MTP sidecar"):
                 build_command(values, check_files=True)
             mtp.write_bytes(b"GGUF")
             path = root / "launcher.json"
             save_document(path, new_document(values | {"mtp_model": str(mtp)}))
             restored = resolved_settings(load_document(path))
-            self.assertEqual(restored["model_family"], family)
+            self.assertEqual(restored["model_family"], family_id)
             command = build_command(restored, check_files=True)
-            for flag, value in {"--speculative": "mtp", "--mtp-model": str(mtp),
-                                "--reasoning-effort": "max"}.items():
+            for flag, value in {"--mmproj": str(projector), "--speculative": "mtp",
+                                "--mtp-model": str(mtp), "--reasoning-effort": "max"}.items():
                 self.assertEqual(command[command.index(flag) + 1], value)
-            self.assertNotIn("--mmproj", command)
             mtp.unlink()
             self.assertNotIn("--mtp-model", build_command(restored | {"speculative": "off"}, check_files=True))
 
