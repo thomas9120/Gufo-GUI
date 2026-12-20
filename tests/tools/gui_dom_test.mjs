@@ -616,7 +616,7 @@ test("Inkling 2 Mini offers both draft modes, projector guidance and opt-in defa
   assert.equal(env.$("think").querySelector('[value="off"]').textContent, "Off");
 });
 
-test("NemoChonk Nano uses a separate MTP file and reports missing engine support", async (t) => {
+test("NemoChonk Nano uses a separate MTP file, projector guidance, and reports missing engine support", async (t) => {
   const env = await setup(t);
   const { createSettingsForm } = await env.use("settings-form.js");
   const { setLanguage } = await env.use("i18n.js");
@@ -629,7 +629,11 @@ test("NemoChonk Nano uses a separate MTP file and reports missing engine support
   assert.equal(env.$("model_family").selectedOptions[0].textContent, "NemoChonk Nano 95B-A7B");
   assert.deepEqual(Array.from(env.$("speculative").options, ({ value }) => value), ["off", "mtp"]);
   assert.match(env.$("family-hint").textContent, /UD-Q4_K_XL-00001-of-00002\.gguf/);
-  assert.equal(env.$("projector-options").hidden, true);
+  assert.doesNotMatch(env.$("family-hint").textContent, /Text only/);
+  assert.equal(env.$("projector-options").hidden, false);
+  assert.match(env.$("mmproj-hint").textContent, /mmproj-BF16\.gguf/);
+  assert.match(env.$("mmproj-hint").textContent, /NemoChonk Nano 95B-A7B/);
+  assert.equal(form.values().mmproj, "C:/models/mmproj.gguf");
   assert.equal(env.$("think").querySelector('[value="off"]').textContent, "Lowest effort");
   assert.match(env.$("thinking-hint").textContent, /low, high and max/);
   assert.equal(mtp.hidden, false);
@@ -637,24 +641,30 @@ test("NemoChonk Nano uses a separate MTP file and reports missing engine support
   const sidecar = "mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf";
   assert.ok(env.$("speculative-hint").textContent.includes(sidecar));
   edit(env, "mtp_model", `C:/models/${sidecar}`);
+  edit(env, "mmproj", "C:/models/mmproj-BF16.gguf");
   assert.equal(form.values().min_p, settings.min_p);
   env.$("family-defaults").click();
   assert.equal(form.values().min_p, 0.005);
   assert.equal(form.values().served_model_name, "nemochonk-nano-95b-a7b-q4");
   assert.equal(form.values().mtp_model, `C:/models/${sidecar}`);
+  assert.equal(form.values().mmproj, "C:/models/mmproj-BF16.gguf");
   assert.equal(warning.hidden, true);
   form.setExtensions({ available: true, providers: [] });
   assert.equal(warning.hidden, false);
   assert.match(warning.textContent, /nemochonk-nano/);
   setLanguage("zh-CN");
-  assert.match(env.$("family-hint").textContent, /仅支持文本/);
+  assert.match(env.$("family-hint").textContent, /两个 Unsloth UD-Q4_K_XL 分片/);
+  assert.doesNotMatch(env.$("family-hint").textContent, /仅支持文本/);
+  assert.match(env.$("mmproj-hint").textContent, /要接收图像/);
+  assert.match(env.$("mmproj-hint").textContent, /NemoChonk Nano 95B-A7B/);
   assert.match(env.$("speculative-hint").textContent, /需要选择/);
   assert.match(warning.textContent, /所选/);
+  setLanguage("en");
   form.setExtensions({ available: true, providers: [{ id: "nemochonk-nano", available: true }] });
   assert.equal(warning.hidden, true);
   edit(env, "model_family", "qwen4_35b_a3b");
   assert.equal(env.$("projector-options").hidden, false);
-  assert.equal(form.values().mmproj, "C:/models/mmproj.gguf");
+  assert.equal(form.values().mmproj, "C:/models/mmproj-BF16.gguf");
   assert.equal(mtp.querySelector("[data-speculative-optional]").hidden, false);
 });
 

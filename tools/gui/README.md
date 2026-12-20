@@ -69,18 +69,19 @@ temperature 1, top-k 0, top-p 1, and min-p 0. **Lowest effort** can still
 produce a short thought. See [Gufo's Inkling 2 Mini guide](https://github.com/gufo-org/gufo/blob/main/docs/models/inkling-2-mini.md).
 
 **NemoChonk Nano 95B-A7B** requires a Gufo build with the `nemochonk-nano`
-provider. [Gufo PR #2176](https://github.com/gufo-org/gufo/pull/2176) currently
-lists Linux only. This model accepts text only.
+provider (included on Linux and Windows in current Gufo builds).
 
 1. Keep both shards from [Unsloth's UD-Q4_K_XL folder](https://huggingface.co/unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF/tree/main/UD-Q4_K_XL)
    together. Select `NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00001-of-00002.gguf`
-   as the main model.
+   as the main model and add `mmproj-BF16.gguf` from the same repository to
+   accept images.
 2. Leave speculative decoding **Off**, or select **MTP** and choose
    `mtp-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf` from the same repository.
 3. **Use family defaults** sets the API name to `nemochonk-nano-95b-a7b-q4`,
    temperature to 1, top-k to 0, top-p to 1, and min-p to 0.005. Thinking
    defaults to high. Gufo maps minimal and low to low, medium and high to
    high, and xhigh and max to max. **Lowest effort** still allows reasoning.
+   See [Gufo's NemoChonk Nano guide](https://github.com/gufo-org/gufo/blob/main/docs/models/nemochonk-nano.md).
 
 For **Qwen4 35B-A3B**, select `Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf`
 as the main model and add `mmproj-BF16.gguf` to accept images. For **DFlash2**,
