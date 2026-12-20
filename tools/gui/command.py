@@ -73,12 +73,13 @@ def build_command(values, *, check_files=False, extension_info=None):
     if not isinstance(draft_options, dict):
         draft_options = {}
     draft = selected_draft(settings)
+    projector = None if MODEL_FAMILIES[settings["model_family"]].get("text_only") else settings["mmproj"]
     if check_files:
         if not settings["executable"] or not Path(settings["executable"]).is_file():
             raise ValueError("Select gufo.exe from a built Gufo directory, with its runtime DLLs.")
         check_gguf(settings["model"], "Model", sharded=True)
-        if settings["mmproj"]:
-            check_gguf(settings["mmproj"], "Vision projector")
+        if projector:
+            check_gguf(projector, "Vision projector")
         if draft is not None:
             check_gguf(draft, DRAFT_MODES[settings["speculative"]]["label"], sharded=True)
         if settings["cache_disk"]:
@@ -137,8 +138,8 @@ def build_command(values, *, check_files=False, extension_info=None):
                         "--cache-disk-staging-bytes", str(settings["cache_disk_staging_gib"] * 1024**3)])
     if settings["think"] != "off" and settings["reasoning_effort"] != "auto":
         command.extend(["--reasoning-effort", settings["reasoning_effort"]])
-    if settings["mmproj"]:
-        command.extend(["--mmproj", settings["mmproj"]])
+    if projector:
+        command.extend(["--mmproj", projector])
     command.extend(["--speculative", settings["speculative"]])
     if draft is not None:
         mode = DRAFT_MODES[settings["speculative"]]
