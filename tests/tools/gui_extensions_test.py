@@ -319,6 +319,19 @@ class ExtensionsTest(unittest.TestCase):
                     extension_info=ext_info,
                 )
 
+            # Extension models under the generic family can enable built-in MTP without a sidecar file.
+            builtin_mtp_cmd = build_command(
+                DEFAULTS | {
+                    "executable": str(exe),
+                    "model": str(model),
+                    "speculative": "mtp",
+                },
+                check_files=True,
+                extension_info=ext_info,
+            )
+            self.assertEqual(builtin_mtp_cmd[builtin_mtp_cmd.index("--speculative") + 1], "mtp")
+            self.assertNotIn("--mtp-model", builtin_mtp_cmd)
+
             # Type mismatch caught against discovered option spec.
             with self.assertRaisesRegex(ValueError, "whole number"):
                 build_command(

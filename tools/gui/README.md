@@ -25,8 +25,10 @@ Older presets retain unlimited thinking until a budget is explicitly saved.
    supported mode and its matching file. In the generic family, **DFlash2** can
    also use a safetensors checkpoint folder when your extension supports it.
    Gufo checks compatibility at load time.
-   - **MTP** supports Flash-Next, NemoChonk Nano 95B-A7B and Qwen4 35B-A3B.
-     The sidecar is optional for Qwen4 35B-A3B.
+   - **MTP** supports Flash-Next, NemoChonk Nano 95B-A7B, Qwen4 35B-A3B, and
+     extension or custom models under **Other / existing configuration**.
+     The sidecar is optional for Qwen4 35B-A3B and **Other / existing
+     configuration** (leave it blank to use a model's built-in MTP head).
    - **DFlash2** supports Qwen4 35B-A3B, Qwen3.8-27B and Inkling 2 Mini
      on current Gufo builds.
    - **DSpark** supports DeepSeek V4.1 Flash and, on older Gufo builds

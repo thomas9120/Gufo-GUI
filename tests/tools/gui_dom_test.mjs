@@ -814,10 +814,15 @@ test("Qwen4 35B-A3B offers DFlash2 and optional MTP, projector guidance and defa
   assert.equal(values.min_p, 0.0);
 
   edit(env, "speculative", "mtp");
-  edit(env, "model_family", "generic");
+  edit(env, "model_family", "qwen38_flash_next");
   assert.equal(mtpOptional.hidden, true);
   assert.equal(env.$("mtp_model").placeholder, "Matching shared Q8_0 sidecar");
   assert.equal(env.$("speculative-hint").textContent, "Match the draft file to your main model.");
+
+  edit(env, "model_family", "generic");
+  assert.equal(mtpOptional.hidden, false);
+  assert.match(env.$("mtp_model").placeholder, /built-in MTP head/);
+  assert.match(env.$("speculative-hint").textContent, /built-in head/);
   assert.match(env.$("mmproj-hint").textContent, /auto-detect/);
   assert.match(env.$("thinking-hint").textContent, /model default/);
 });
