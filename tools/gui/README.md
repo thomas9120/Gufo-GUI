@@ -33,14 +33,20 @@ Older presets retain unlimited thinking until a budget is explicitly saved.
      on current Gufo builds.
    - **DSpark** supports DeepSeek V4.1 Flash and, on older Gufo builds
      with Inkling DSpark support, Inkling 2 Mini.
+   - **DFly** appears for extension or custom models when the selected
+     executable's `hy4flash` extension advertises it. Select a DFly2 or DFly2.1
+     safetensors file or checkpoint directory. The GUI maps this mode to the
+     extension's `--dfly-model` option with native speculative decoding Off.
 3. Optionally select a vision projector. Gufo can auto-discover projectors
    for some models. An incompatible projector can fail during model loading.
 4. Check the executable. New presets default to the official checkout's
    `build/windows-release/gufo.exe`. Saved selections are preserved.
    Keep the executable beside its runtime libraries. The launcher inspects
    the selected executable locally for loaded Gufo extensions and surfaces
-   any extension-declared `serve` options (such as a community extension's
-   drafter path or integer flags) under **Extension options**, saved per preset.
+   any other extension-declared `serve` options (such as integer flags) under
+   **Extension options**, saved per preset. DFly has a dedicated draft field
+   beside **Speculative decoding**; older presets can still use its legacy
+   `--dfly-model` entry in **Extension options**.
    Use **Manage…** while the server is stopped to browse the extension registry
    or install, update, and remove modules (Git URLs must be pinned to a commit
    or tag and require explicit trust confirmation).
@@ -51,6 +57,11 @@ For a safetensors extension, select the checkpoint directory as the main model
 and, if the extension supports a safetensors **DFlash2** draft, select the draft
 checkpoint directory in the **DFlash2 draft** field. Leave **Vision projector**
 blank when vision weights are already included in the checkpoint directory.
+
+For **Hy4 Flash** or **Hy4.1 Flash** with the `hy4flash` extension, choose
+**Other / existing configuration**, select **DFly**, and choose the matching
+DFly2 or DFly2.1 checkpoint. `--dfly-draft-tokens` remains available under
+**Extension options** to cap the draft length.
 
 The GUI defaults to 32K context, one session, a 2,048-token output limit,
 temperature 1, top-p 0.95, top-k 20, and min-p 0. Choose settings appropriate

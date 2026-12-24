@@ -11,7 +11,7 @@
   - [x] Add `provider_options: {}` to `DEFAULTS` (stored per preset, preserved across Export/Import and older preset loads without rewriting saved files).
   - [x] Strictly validate `provider_options` flag names (`^--[a-z0-9][a-z0-9-]*$`, rejecting core-owned flags and control characters) and value types (`str`, `int`, `float`, `bool`) while preserving unknown saved flags for presets whose extension is currently absent.
   - [x] Emit active `provider_options` in `build_command` using Gufo's `ProviderOptions` syntax (`--flag=value`, bare `--flag` for `True`, omitted when empty/`False`), and validate `path` options on launch (`check_files=True`) allowing either an existing file or directory (e.g. Hy4 `--dfly-model` `.safetensors` file or checkpoint directory).
-  - [x] Guard against combining core `--speculative` != `off` with an extension-owned draft option (from `serving.draft_options`).
+  - [x] Map extension-owned speculative modes such as DFly to their `serving.draft_options` path while emitting native `--speculative off`; reject mismatched core modes.
 - [x] **File picker support for non-GGUF / directory-or-file paths (`tools/gui/files.py`, `tools/gui/static/file-picker.js`)**
   - [x] Add `kind="path"` in `browse_directory` showing all files and folders while enabling the **Use this folder** action in the picker dialog.
 - [x] **API & Frontend UI (`tools/gui/server.py`, `tools/gui/templates/index.html`, `tools/gui/static/`)**

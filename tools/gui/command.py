@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from files import check_gguf, check_model
-from models import MODEL_FAMILIES
+from models import MODEL_FAMILIES, SPECULATIVE_MODES
 from settings import ADAPTER_FLAGS, ADAPTER_INACTIVE_FLAG, ADAPTER_KINDS, validate_settings
 
 
@@ -72,6 +72,32 @@ def build_command(values, *, check_files=False, extension_info=None):
     draft_options = (extension_info or {}).get("draft_options", {})
     if not isinstance(draft_options, dict):
         draft_options = {}
+
+    # DFly is provider-owned: the GUI mode maps to the extension's path option
+    # while the native speculative backend remains off (as the Hy4 runner requires).
+    mode_spec = SPECULATIVE_MODES.get(settings["speculative"], {})
+    extension_flag = mode_spec.get("draft_flag")
+    if extension_flag:
+        for flag, meta in draft_options.items():
+            if isinstance(meta, dict) and meta.get("mode") == settings["speculative"]:
+                extension_flag = flag
+                break
+    provider_options = dict(settings["provider_options"])
+    if extension_flag:
+        draft_path = settings.get(mode_spec.get("file_field") or "") or provider_options.get(extension_flag)
+        if draft_path is not None and draft_path != "":
+            if isinstance(draft_path, str):
+                expanded = Path(draft_path).expanduser()
+                if not expanded.is_absolute():
+                    raise ValueError(f"{extension_flag}: use a full filesystem path.")
+                if check_files and not expanded.exists():
+                    raise ValueError(f"{extension_flag}: select an existing file or folder.")
+                provider_options[extension_flag] = str(expanded)
+            else:
+                raise ValueError(f"{extension_flag}: use a full filesystem path.")
+        elif check_files:
+            raise ValueError(f"{mode_spec['label']} draft: select an existing file or folder.")
+
     draft = selected_draft(settings)
     family = MODEL_FAMILIES[settings["model_family"]]
     projector = None if family.get("text_only") else settings["mmproj"]
@@ -94,9 +120,12 @@ def build_command(values, *, check_files=False, extension_info=None):
         for index, row in enumerate(settings["lora_adapters"]):
             check_gguf(row["path"], f"Text adapter #{index}", sharded=False)
     provider_args = []
-    for flag, value in settings["provider_options"].items():
+    for flag, value in provider_options.items():
         if flag in draft_options and settings["speculative"] != "off":
-            raise ValueError(f"{flag}: set Speculative decoding to Off when using this extension's drafter.")
+            meta = draft_options[flag]
+            meta_mode = meta.get("mode") if isinstance(meta, dict) else None
+            if meta_mode != settings["speculative"]:
+                raise ValueError(f"{flag}: set Speculative decoding to Off when using this extension's drafter.")
         spec = option_specs.get(flag)
         if spec:
             opt_type = spec.get("type")
@@ -125,6 +154,9 @@ def build_command(values, *, check_files=False, extension_info=None):
             provider_args.append(flag)
         elif value is not False and value is not None and value != "":
             provider_args.append(f"{flag}={value}")
+    if extension_flag and extension_flag not in provider_options and not check_files:
+        # Keep the required DFly path visible in a command preview.
+        provider_args.append(f"{extension_flag}=")
     command = [settings["executable"], "serve", "--host", settings["host"],
                "--port", str(settings["port"]), "--sessions", str(settings["sessions"]),
                "llm", "--model", settings["model"]]
@@ -145,7 +177,7 @@ def build_command(values, *, check_files=False, extension_info=None):
         command.extend(["--reasoning-effort", settings["reasoning_effort"]])
     if projector:
         command.extend(["--mmproj", projector])
-    command.extend(["--speculative", settings["speculative"]])
+    command.extend(["--speculative", "off" if extension_flag else settings["speculative"]])
     if draft is not None:
         mode = DRAFT_MODES[settings["speculative"]]
         command.extend([mode["flag"], draft])

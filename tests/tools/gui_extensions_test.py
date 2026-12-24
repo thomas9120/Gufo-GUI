@@ -362,6 +362,70 @@ class ExtensionsTest(unittest.TestCase):
             self.assertIn("--custom-scale=0.0", zero_cmd)
             self.assertNotIn("--enable-fast", zero_cmd)
 
+    def test_dfly_gui_mode_maps_to_provider_draft_option(self):
+        with tempfile.TemporaryDirectory(prefix="gufo dfly ") as directory:
+            root = Path(directory)
+            exe = root / "gufo.exe"
+            model = root / "Hy4.gguf"
+            dfly_dir = root / "tencent-dfly2"
+            dfly_file = dfly_dir / "model.safetensors"
+            exe.touch()
+            model.write_bytes(b"GGUF")
+            dfly_dir.mkdir()
+            dfly_file.write_bytes(b"weights")
+            ext_info = {
+                "available": True,
+                "options": [
+                    {"name": "--dfly-model", "type": "path"},
+                    {"name": "--dfly-draft-tokens", "type": "integer"},
+                ],
+                "draft_options": {
+                    "--dfly-model": {"provider": "hy4flash", "extension": "hy4flash", "mode": "dfly"},
+                },
+            }
+            values = DEFAULTS | {
+                "executable": str(exe),
+                "model": str(model),
+                "speculative": "dfly",
+                "dfly_model": str(dfly_dir),
+                "provider_options": {"--dfly-draft-tokens": 6},
+            }
+            command = build_command(values, check_files=True, extension_info=ext_info)
+            self.assertEqual(command[command.index("--speculative") + 1], "off")
+            self.assertIn(f"--dfly-model={dfly_dir}", command)
+            self.assertIn("--dfly-draft-tokens=6", command)
+            self.assertNotIn("--dfly-model", command)
+
+            # A legacy preset can supply the same path through provider_options.
+            legacy = values | {
+                "dfly_model": "",
+                "provider_options": {"--dfly-model": str(dfly_file)},
+            }
+            command = build_command(legacy, check_files=True, extension_info=ext_info)
+            self.assertEqual(command[command.index("--speculative") + 1], "off")
+            self.assertIn(f"--dfly-model={dfly_file}", command)
+
+            with self.assertRaisesRegex(ValueError, "DFly draft"):
+                build_command(
+                    values | {"dfly_model": "", "provider_options": {}},
+                    check_files=True,
+                    extension_info=ext_info,
+                )
+            preview = build_command(
+                values | {"dfly_model": "", "provider_options": {}},
+                extension_info=ext_info,
+            )
+            self.assertIn("--dfly-model=", preview)
+            self.assertEqual(preview[preview.index("--speculative") + 1], "off")
+
+            path = root / "launcher.json"
+            save_document(path, new_document(values))
+            restored = resolved_settings(load_document(path))
+            self.assertEqual(restored["speculative"], "dfly")
+            self.assertEqual(restored["dfly_model"], str(dfly_dir))
+            with self.assertRaisesRegex(ValueError, "does not support dfly"):
+                validate_settings(values | {"model_family": "qwen38_27b"})
+
     def test_browse_directory_path_kind_shows_non_gguf_files_and_folders(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

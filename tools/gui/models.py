@@ -6,11 +6,16 @@ SPECULATIVE_MODES = {
     "mtp": {"label": "MTP", "file_field": "mtp_model", "options_id": None},
     "dspark": {"label": "DSpark", "file_field": "dspark_model", "options_id": None},
     "dflash2": {"label": "DFlash2", "file_field": "dflash_model", "options_id": None},
+    "dfly": {
+        "label": "DFly", "file_field": "dfly_model", "options_id": None,
+        "draft_flag": "--dfly-model", "path_kind": "path",
+        "draft_hint": "Select a DFly2 or DFly2.1 safetensors file or checkpoint directory.",
+    },
 }
 MODEL_FAMILIES = {
     "generic": {
         "label": "Other / existing configuration",
-        "speculative": ("off", "mtp", "dflash2", "dspark"),
+        "speculative": ("off", "mtp", "dflash2", "dspark", "dfly"),
         "reasoning_effort": REASONING_LEVELS,
         "defaults": {},
         "weight_formats": ("gguf", "safetensors"),

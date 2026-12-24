@@ -27,6 +27,7 @@ export function createSettingsForm(initial, families, modes, onEdit, initialExte
   const scalarKeys = Object.keys(initial).filter((key) => key !== "provider_options" && key !== "lora_adapters");
   let previousModel = initial.model;
   let previousFamily = initial.model_family;
+  let previousMode = initial.speculative;
   let extensionInfo = initialExtensions || {
     available: false, error: "", extensions: [], excluded: [], providers: [], options: [], draft_options: {},
   };
@@ -263,6 +264,49 @@ export function createSettingsForm(initial, families, modes, onEdit, initialExte
     $(id).value = value;
   }
 
+  function extensionDraftModes() {
+    const result = new Map();
+    for (const [flag, meta] of Object.entries(extensionInfo?.draft_options || {})) {
+      if (meta && typeof meta.mode === "string") result.set(meta.mode, flag);
+    }
+    return result;
+  }
+
+  function clearExtensionDraft(mode) {
+    const spec = modes[mode];
+    if (!spec?.draft_flag) return;
+    if (spec.file_field) $(spec.file_field).value = "";
+    for (const [flag, meta] of Object.entries(extensionInfo?.draft_options || {})) {
+      if (meta?.mode !== mode) continue;
+      delete providerValues[flag];
+      const input = element.querySelector(`[data-provider-option="${flag}"]`);
+      if (input) {
+        if (input.type === "checkbox") input.checked = false;
+        else input.value = "";
+      }
+    }
+  }
+
+  function refreshSpeculativeChoices(selected, family = families[$("model_family").value]) {
+    const available = extensionDraftModes();
+    const ids = family.speculative.filter((id) => {
+      const spec = modes[id];
+      return !spec?.draft_flag || available.has(id) || id === selected;
+    });
+    choices("speculative", ids.map((id) => [id, modes[id]?.label || id]), selected);
+  }
+
+  function migrateDraftSettings(settings) {
+    const result = { ...settings, provider_options: { ...(settings.provider_options || {}) } };
+    for (const [mode, flag] of extensionDraftModes()) {
+      const value = result.provider_options[flag];
+      const field = modes[mode]?.file_field;
+      if (!value || !modes[mode]?.draft_flag || !field) continue;
+      if (result.speculative === mode && !result[field]) result[field] = value;
+    }
+    return result;
+  }
+
   function renderExtensionSummary() {
     const summary = $("extensions-summary");
     const warning = $("extensions-warning");
@@ -319,6 +363,7 @@ export function createSettingsForm(initial, families, modes, onEdit, initialExte
     const nodes = items.map((opt, index) => {
       const row = document.createElement("div");
       row.className = "ext-option";
+      if (opt.draft_mode) row.dataset.extensionDraft = opt.draft_mode;
       const inputId = `provider-opt-${index}`;
       const saved = providerValues[opt.name];
 
@@ -468,7 +513,13 @@ export function createSettingsForm(initial, families, modes, onEdit, initialExte
         const badge = group.querySelector("[data-speculative-optional]");
         if (badge) badge.hidden = !optional;
         const draftAllowsSafetensors = safetensorsDraftModes.includes(id);
-        group.querySelector("[data-browse]").dataset.kind = draftAllowsSafetensors ? "model" : "gguf";
+        group.querySelector("[data-browse]").dataset.kind = spec.path_kind || (draftAllowsSafetensors ? "model" : "gguf");
+        if (spec.file_field === "dfly_model") {
+          const placeholderKey = "DFly2 or DFly2.1 file or checkpoint folder";
+          const input = $(spec.file_field);
+          input.dataset.i18nPlaceholder = placeholderKey;
+          input.placeholder = t(placeholderKey);
+        }
         if (spec.file_field === "dflash_model") {
           const placeholderKey = draftAllowsSafetensors
             ? "Matching DFlash2 draft GGUF or checkpoint folder"
@@ -491,12 +542,20 @@ export function createSettingsForm(initial, families, modes, onEdit, initialExte
         $(spec.options_id).disabled = mode !== id;
       }
     }
+    for (const row of element.querySelectorAll("[data-extension-draft]")) {
+      row.hidden = mode === row.dataset.extensionDraft;
+    }
+    const extensionSection = $("extension-options-section");
+    const extensionList = $("extension-options-list");
+    if (extensionSection && extensionList) {
+      extensionSection.hidden = !Array.from(extensionList.children).some((row) => !row.hidden);
+    }
     const draftHint = optionalDraftModes.includes(mode)
       ? "Leave the draft file blank to use the model's built-in head, or select a matching GGUF."
       : safetensorsDraftModes.includes(mode)
         ? "Match the draft file or checkpoint folder to your main model."
         : "Match the draft file to your main model.";
-    text($("speculative-hint"), family.draft_hints?.[mode] || draftHint);
+    text($("speculative-hint"), modes[mode]?.draft_hint || family.draft_hints?.[mode] || draftHint);
     $("reasoning_effort").disabled = $("think").value === "off";
     $("reasoning_budget").disabled = $("think").value === "off";
     $("cache_ram_gib").disabled = $("cache_ram_off").checked;
@@ -515,7 +574,7 @@ export function createSettingsForm(initial, families, modes, onEdit, initialExte
     text($("think").querySelector('[value="off"]'), family.thinking_off_label || "Off");
     text($("thinking-hint"), family.thinking_hint || "Auto uses the model default. Clients can override the level per request. The level is ignored while Thinking is Off.");
     $("family-defaults").hidden = !Object.keys(family.defaults).length;
-    for (const key of ["model", "mtp_model", "dflash_model", "dspark_model", "mmproj"]) {
+    for (const key of ["model", "mtp_model", "dflash_model", "dfly_model", "dspark_model", "mmproj"]) {
       $(key).title = $(key).value;
       const trimmed = $(key).value.replace(/[\\/]+$/, "");
       $(`${key}-filename`).textContent = trimmed.split(/[\\/]/).pop() || $(key).value;
@@ -547,8 +606,9 @@ export function createSettingsForm(initial, families, modes, onEdit, initialExte
   }
 
   function apply(settings) {
+    settings = migrateDraftSettings(settings);
     const family = families[settings.model_family];
-    choices("speculative", family.speculative.map((id) => [id, modes[id].label]), settings.speculative);
+    refreshSpeculativeChoices(settings.speculative, family);
     choices("reasoning_effort", family.reasoning_effort.map((id) => [id, id === "auto" ? "Auto (model default)" : id]), settings.reasoning_effort);
     for (const key of scalarKeys) {
       if ($(key).type === "checkbox") $(key).checked = settings[key];
@@ -559,6 +619,7 @@ export function createSettingsForm(initial, families, modes, onEdit, initialExte
     renderProviderOptions();
     previousModel = settings.model;
     previousFamily = settings.model_family;
+    previousMode = $("speculative").value;
     update();
   }
 
@@ -567,14 +628,28 @@ export function createSettingsForm(initial, families, modes, onEdit, initialExte
     extensionInfo = info || {
       available: false, error: "", extensions: [], excluded: [], providers: [], options: [], draft_options: {},
     };
+    const current = values();
+    current.provider_options = providerValues;
+    const migrated = migrateDraftSettings(current);
+    $("dfly_model").value = migrated.dfly_model;
+    refreshSpeculativeChoices(migrated.speculative, families[$("model_family").value]);
     renderExtensionSummary();
     renderProviderOptions();
+    previousMode = $("speculative").value;
     update();
   }
 
   function edited() {
+    const nextMode = $("speculative").value;
+    const nextSpec = modes[nextMode];
+    if (nextSpec?.draft_flag && previousMode !== nextMode && !$(nextSpec.file_field).value) {
+      const flag = extensionDraftModes().get(nextMode);
+      const input = flag ? element.querySelector(`[data-provider-option="${flag}"]`) : null;
+      if (input?.value) $(nextSpec.file_field).value = input.value;
+    }
+    if (previousMode !== nextMode) clearExtensionDraft(previousMode);
     if ($("model").value !== previousModel) {
-      for (const key of ["mtp_model", "dflash_model", "dspark_model", "mmproj"]) $(key).value = "";
+      for (const key of ["mtp_model", "dflash_model", "dfly_model", "dspark_model", "mmproj"]) $(key).value = "";
       $("speculative").value = "off";
       const draftFlags = Object.keys(extensionInfo?.draft_options || {});
       for (const flag of draftFlags) {
@@ -590,11 +665,19 @@ export function createSettingsForm(initial, families, modes, onEdit, initialExte
     if ($("model_family").value !== previousFamily) {
       const settings = values();
       const family = families[settings.model_family];
-      if (!family.speculative.includes(settings.speculative)) settings.speculative = "off";
+      if (!family.speculative.includes(settings.speculative)) {
+        const spec = modes[settings.speculative];
+        if (spec?.draft_flag && spec.file_field) settings[spec.file_field] = "";
+        for (const [flag, meta] of Object.entries(extensionInfo?.draft_options || {})) {
+          if (meta?.mode === settings.speculative) delete settings.provider_options[flag];
+        }
+        settings.speculative = "off";
+      }
       if (!family.reasoning_effort.includes(settings.reasoning_effort)) settings.reasoning_effort = "auto";
       apply(settings);
     }
     update();
+    previousMode = $("speculative").value;
     onEdit();
   }
 
