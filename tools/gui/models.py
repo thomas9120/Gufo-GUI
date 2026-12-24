@@ -13,7 +13,10 @@ MODEL_FAMILIES = {
         "speculative": ("off", "mtp", "dflash2", "dspark"),
         "reasoning_effort": REASONING_LEVELS,
         "defaults": {},
-        "hint": "Choose options supported by your model. Gufo checks artifact compatibility when loading.",
+        "weight_formats": ("gguf", "safetensors"),
+        "safetensors_draft_modes": ("dflash2",),
+        "hint": ("Choose GGUF files or safetensors checkpoint folders. "
+                 "Gufo checks artifact compatibility when loading."),
     },
     "deepseek_v4_flash": {
         "label": "DeepSeek V4.1 Flash",

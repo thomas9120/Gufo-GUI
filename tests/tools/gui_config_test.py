@@ -133,6 +133,115 @@ class ConfigTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "GGUF header"):
                 build_command(settings, check_files=True)
 
+    def test_generic_family_accepts_safetensors_checkpoint_folders(self):
+        with tempfile.TemporaryDirectory(prefix="gufo safetensors ") as directory:
+            root = Path(directory)
+            exe = root / "gufo.exe"
+            exe.touch()
+            gguf = root / "main.gguf"
+            gguf.write_bytes(b"GGUF")
+            checkpoint = root / "Muse-Glimmer-1.5-30B-INT4"
+            checkpoint.mkdir()
+            (checkpoint / "config.json").write_text("{}", encoding="utf-8")
+            shard1 = checkpoint / "model-00001-of-00002.safetensors"
+            shard2 = checkpoint / "model-00002-of-00002.safetensors"
+            shard1.touch()
+            shard2.touch()
+            (checkpoint / "model.safetensors.index.json").write_text(json.dumps({
+                "weight_map": {"first": shard1.name, "second": shard2.name},
+            }), encoding="utf-8")
+            assistant = root / "Muse-Glimmer-1.5-30B-INT4-assistant"
+            assistant.mkdir()
+            (assistant / "config.json").write_text("{}", encoding="utf-8")
+            (assistant / "model.safetensors").touch()
+
+            settings = DEFAULTS | {
+                "executable": str(exe), "model": str(checkpoint),
+                "speculative": "dflash2", "dflash_model": str(assistant),
+            }
+            command = build_command(settings, check_files=True)
+            self.assertEqual(command[command.index("--model") + 1], str(checkpoint))
+            self.assertEqual(command[command.index("--dflash-model") + 1], str(assistant))
+
+            # The same generic family still accepts GGUF main models and drafts.
+            gguf_settings = settings | {"model": str(gguf), "dflash_model": str(gguf)}
+            command = build_command(gguf_settings, check_files=True)
+            self.assertEqual(command[command.index("--model") + 1], str(gguf))
+
+            # A safetensors shard is not a substitute for its checkpoint folder.
+            with self.assertRaisesRegex(ValueError, "checkpoint folder, not an individual shard"):
+                build_command(settings | {"model": str(shard1), "speculative": "off"}, check_files=True)
+
+            shard2.unlink()
+            with self.assertRaisesRegex(ValueError, "missing safetensors shard"):
+                build_command(settings, check_files=True)
+            (checkpoint / "config.json").unlink()
+            with self.assertRaisesRegex(ValueError, "containing config.json"):
+                build_command(settings, check_files=True)
+
+            # Curated GGUF families and core MTP/DSpark drafts stay GGUF-only.
+            curated = settings | {"model_family": "qwen4_35b_a3b", "speculative": "off"}
+            with self.assertRaisesRegex(ValueError, "existing GGUF file"):
+                build_command(curated, check_files=True)
+            mtp = settings | {"model": str(gguf), "speculative": "mtp", "mtp_model": str(assistant)}
+            with self.assertRaisesRegex(ValueError, "existing GGUF file"):
+                build_command(mtp, check_files=True)
+
+    def test_safetensors_validation_rejects_corrupt_metadata_and_missing_shards(self):
+        with tempfile.TemporaryDirectory(prefix="gufo safetensors errors ") as directory:
+            root = Path(directory)
+            exe = root / "gufo.exe"
+            exe.touch()
+            base = DEFAULTS | {"executable": str(exe), "speculative": "off"}
+
+            # Missing or nonexistent path reports the combined format requirement.
+            for missing in ("", str(root / "does-not-exist")):
+                with self.assertRaisesRegex(ValueError, "existing GGUF file or safetensors checkpoint folder"):
+                    build_command(base | {"model": missing}, check_files=True)
+
+            checkpoint = root / "checkpoint"
+            checkpoint.mkdir()
+            config = checkpoint / "config.json"
+
+            # Corrupt or non-object config.json fails explicitly.
+            for bad_config in ("{broken", "[]"):
+                config.write_text(bad_config, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "invalid config.json"):
+                    build_command(base | {"model": str(checkpoint)}, check_files=True)
+
+            # Valid config.json with no safetensors weights fails.
+            config.write_text("{}", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "containing config.json and safetensors weights"):
+                build_command(base | {"model": str(checkpoint)}, check_files=True)
+
+            # Unindexed sharded checkpoints still verify sibling shards.
+            shard1 = checkpoint / "model-00001-of-00002.safetensors"
+            shard2 = checkpoint / "model-00002-of-00002.safetensors"
+            shard1.touch()
+            with self.assertRaisesRegex(ValueError, r"missing safetensors shard model-00002-of-00002\.safetensors"):
+                build_command(base | {"model": str(checkpoint)}, check_files=True)
+            shard1.unlink()
+            shard2.touch()
+            with self.assertRaisesRegex(ValueError, r"missing safetensors shard model-00001-of-00002\.safetensors"):
+                build_command(base | {"model": str(checkpoint)}, check_files=True)
+            shard1.touch()
+            self.assertIn(str(checkpoint), build_command(base | {"model": str(checkpoint)}, check_files=True))
+
+            # Corrupt, non-object, or empty index JSON is rejected.
+            index = checkpoint / "model.safetensors.index.json"
+            for bad_index in ("{broken", "[]", "{}", json.dumps({"weight_map": {}}),
+                              json.dumps({"weight_map": ["model.safetensors"]})):
+                index.write_text(bad_index, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, r"invalid model\.safetensors\.index\.json"):
+                    build_command(base | {"model": str(checkpoint)}, check_files=True)
+
+            # Traversal, subdirectories, wrong extension, non-strings, and NUL bytes in weight_map are rejected.
+            for bad_shard in ("../escape.safetensors", "sub/shard.safetensors", "sub\\shard.safetensors",
+                              "weights.bin", "bad\x00.safetensors", 123):
+                index.write_text(json.dumps({"weight_map": {"w": bad_shard}}), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "invalid safetensors shard name in the index"):
+                    build_command(base | {"model": str(checkpoint)}, check_files=True)
+
     def test_legacy_mtp_settings_migrate_without_writing(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "launcher.json"
@@ -234,6 +343,37 @@ class ConfigTest(unittest.TestCase):
             self.assertEqual(browse_directory(str(leaf), "folder")["entries"], [])
             with self.assertRaises(ValueError):
                 browse_directory("relative")
+
+    def test_model_picker_offers_gguf_and_safetensors_checkpoint_folders(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            checkpoint = root / "checkpoint"
+            checkpoint.mkdir()
+            tricky_dir = root / "dir-00001-of-00002.safetensors"
+            tricky_dir.mkdir()
+            for name in ("model-00001-of-00002.gguf", "model-00002-of-00002.gguf",
+                         "model-00001-of-00002.safetensors", "model-00002-of-00002.safetensors",
+                         "model.safetensors", "config.json", "notes.txt"):
+                (root / name).touch()
+
+            result = browse_directory(directory, "model")
+            self.assertEqual([entry["name"] for entry in result["entries"]], [
+                "checkpoint", "dir-00001-of-00002.safetensors", "model-00001-of-00002.gguf",
+                "model-00001-of-00002.safetensors", "model.safetensors",
+            ])
+            by_name = {entry["name"]: entry for entry in result["entries"]}
+            self.assertEqual(by_name["model-00001-of-00002.gguf"]["shards"], 2)
+            self.assertEqual(by_name["model-00001-of-00002.safetensors"]["shards"], 2)
+            self.assertEqual(by_name["model.safetensors"]["shards"], 1)
+            self.assertTrue(by_name["checkpoint"]["directory"])
+            self.assertTrue(by_name["dir-00001-of-00002.safetensors"]["directory"])
+            self.assertEqual(by_name["dir-00001-of-00002.safetensors"]["shards"], 1)
+
+            # The existing GGUF-only pickers do not change.
+            self.assertNotIn("model.safetensors",
+                             [entry["name"] for entry in browse_directory(directory, "gguf")["entries"]])
+            self.assertNotIn("model.safetensors",
+                             [entry["name"] for entry in browse_directory(directory, "models_folder")["entries"]])
 
 
 if __name__ == "__main__":
