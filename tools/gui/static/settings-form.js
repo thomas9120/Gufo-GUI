@@ -446,6 +446,20 @@ export function createSettingsForm(initial, families, modes, onEdit, initialExte
     const family = families[$("model_family").value];
     const mode = $("speculative").value;
     const optionalDraftModes = family.optional_draft_modes || [];
+    const safetensors = (family.weight_formats || ["gguf"]).includes("safetensors");
+    const safetensorsDraftModes = safetensors ? (family.safetensors_draft_modes || []) : [];
+    const modelPickerKind = safetensors ? "model" : "gguf";
+    rawText($("model-format"), safetensors ? "GGUF / safetensors" : "GGUF");
+    const modelBrowse = element.querySelector('[data-browse="model"]');
+    modelBrowse.dataset.kind = modelPickerKind;
+    const modelPlaceholder = safetensors
+      ? "Choose a GGUF or safetensors checkpoint folder"
+      : "Choose a model or its first shard";
+    $("model").dataset.i18nPlaceholder = modelPlaceholder;
+    $("model").placeholder = t(modelPlaceholder);
+    const modelAriaLabel = safetensors ? "Choose main model or checkpoint folder" : "Choose main model";
+    modelBrowse.dataset.i18nAriaLabel = modelAriaLabel;
+    modelBrowse.setAttribute("aria-label", t(modelAriaLabel));
     for (const [id, spec] of Object.entries(modes)) {
       if (spec.file_field) {
         const group = document.querySelector(`[data-speculative-file="${spec.file_field}"]`);
@@ -453,6 +467,16 @@ export function createSettingsForm(initial, families, modes, onEdit, initialExte
         const optional = optionalDraftModes.includes(id);
         const badge = group.querySelector("[data-speculative-optional]");
         if (badge) badge.hidden = !optional;
+        const draftAllowsSafetensors = safetensorsDraftModes.includes(id);
+        group.querySelector("[data-browse]").dataset.kind = draftAllowsSafetensors ? "model" : "gguf";
+        if (spec.file_field === "dflash_model") {
+          const placeholderKey = draftAllowsSafetensors
+            ? "Matching DFlash2 draft GGUF or checkpoint folder"
+            : "Matching DFlash2 draft GGUF";
+          const input = $(spec.file_field);
+          input.dataset.i18nPlaceholder = placeholderKey;
+          input.placeholder = t(placeholderKey);
+        }
         if (spec.file_field === "mtp_model") {
           const placeholderKey = optional
             ? "Leave blank to use the model's built-in MTP head"
@@ -469,7 +493,9 @@ export function createSettingsForm(initial, families, modes, onEdit, initialExte
     }
     const draftHint = optionalDraftModes.includes(mode)
       ? "Leave the draft file blank to use the model's built-in head, or select a matching GGUF."
-      : "Match the draft file to your main model.";
+      : safetensorsDraftModes.includes(mode)
+        ? "Match the draft file or checkpoint folder to your main model."
+        : "Match the draft file to your main model.";
     text($("speculative-hint"), family.draft_hints?.[mode] || draftHint);
     $("reasoning_effort").disabled = $("think").value === "off";
     $("reasoning_budget").disabled = $("think").value === "off";

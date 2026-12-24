@@ -80,13 +80,15 @@ export function initFilePicker(homeFolder) {
     const entries = listing.entries.filter((entry) => entry.name.toLocaleLowerCase().includes(filter));
     delete $("picker-entries").dataset.i18n;
     $("picker-entries").replaceChildren(...entries.map((entry) => {
-      const previewOnly = !entry.directory && pickerKind === "models_folder";
+      const safetensorsFile = !entry.directory && pickerKind === "model" && entry.name.toLowerCase().endsWith(".safetensors");
+      const previewOnly = !entry.directory && (pickerKind === "models_folder" || safetensorsFile);
       const row = document.createElement(previewOnly ? "div" : "button");
       if (previewOnly) row.className = "file-preview";
       else row.type = "button";
       const icon = document.createElement("span"); icon.className = "file-icon";
       text(icon, entry.directory ? "DIR"
-        : pickerKind === "gguf" || pickerKind === "models_folder" ? "GGUF"
+        : safetensorsFile ? "SAFE"
+        : pickerKind === "gguf" || pickerKind === "models_folder" || pickerKind === "model" ? "GGUF"
         : pickerKind === "executable" ? "EXE" : "FILE");
       const name = document.createElement("span"); name.textContent = entry.name;
       row.append(icon, name);
@@ -102,6 +104,7 @@ export function initFilePicker(homeFolder) {
     if (!entries.length) {
       const emptyMessage = filter ? "No matching files or folders."
         : pickerKind === "models_folder" ? "No GGUF files or subfolders in this folder."
+        : pickerKind === "model" ? "No GGUF files, safetensors shards, or subfolders in this folder."
         : pickerKind === "folder" ? "No subfolders in this folder."
         : "No matching files or folders.";
       text($("picker-entries"), emptyMessage);
@@ -113,16 +116,19 @@ export function initFilePicker(homeFolder) {
     if (!button) return;
     pickerTarget = button.dataset.browse; pickerKind = button.dataset.kind;
     const defaultTitle = pickerKind === "folder" || pickerKind === "models_folder" ? "Choose a folder"
+      : pickerKind === "model" ? "Choose a model or checkpoint folder"
       : pickerKind === "path" ? "Choose a file or folder" : "Choose a file";
     text($("picker-title"), button.getAttribute("data-i18n-aria-label") || button.getAttribute("aria-label") || defaultTitle);
     const hint = $("picker-hint");
     if (hint) {
       text(hint, pickerKind === "models_folder"
         ? "GGUF files are shown for reference. Click Use this folder to select this folder."
-        : pickerKind === "folder" ? "Open a folder and click Use this folder to select it."
-        : "Split models appear once, using their first shard.");
+        : pickerKind === "model"
+          ? "GGUF files are selectable. Safetensors files are shown for reference; select their checkpoint folder."
+          : pickerKind === "folder" ? "Open a folder and click Use this folder to select it."
+          : "Split models appear once, using their first shard.");
     }
-    $("select-folder").hidden = !["folder", "models_folder", "path"].includes(pickerKind);
+    $("select-folder").hidden = !["folder", "models_folder", "model", "path"].includes(pickerKind);
     $("picker-roots").replaceChildren();
     const homeButton = document.createElement("button");
     homeButton.type = "button"; text(homeButton, "Home");
@@ -134,11 +140,15 @@ export function initFilePicker(homeFolder) {
     const modelsDir = cleanPath($("models_dir").value || "");
     const candidates = pickerKind === "models_folder"
       ? uniquePaths([current, parent, homeFolder])
-      : pickerKind === "folder" || pickerKind === "path"
-        ? uniquePaths([current, parent, modelsDir, homeFolder])
-        : pickerTarget === "model"
-          ? uniquePaths([modelsDir, parent, homeFolder])
-          : uniquePaths([parent, modelsDir, homeFolder]);
+      : pickerKind === "model"
+        ? uniquePaths(pickerTarget === "model"
+          ? [modelsDir, current, parent, homeFolder]
+          : [current, parent, modelsDir, homeFolder])
+        : pickerKind === "folder" || pickerKind === "path"
+          ? uniquePaths([current, parent, modelsDir, homeFolder])
+          : pickerTarget === "model"
+            ? uniquePaths([modelsDir, parent, homeFolder])
+            : uniquePaths([parent, modelsDir, homeFolder]);
     browse(candidates[0] || "", candidates.slice(1));
   });
   $("close-picker").addEventListener("click", () => $("file-dialog").close());

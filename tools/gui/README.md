@@ -17,9 +17,14 @@ reserve enough room for the answer. Clients can override these server defaults.
 Older presets retain unlimited thinking until a budget is explicitly saved.
 
 1. Choose a models folder and select a main GGUF. Browse subfolders or paste
-   an absolute path. For split models, select the first shard.
+   an absolute path. For split GGUF models, select the first shard. With
+   **Other / existing configuration**, select a safetensors checkpoint folder
+   instead of an individual `.safetensors` shard; it must contain `config.json`
+   and the weights.
 2. Choose a model family. Leave speculative decoding **Off** or select a
-   supported mode and its matching file. Gufo checks compatibility at load time.
+   supported mode and its matching file. In the generic family, **DFlash2** can
+   also use a safetensors checkpoint folder when your extension supports it.
+   Gufo checks compatibility at load time.
    - **MTP** supports Flash-Next, NemoChonk Nano 95B-A7B and Qwen4 35B-A3B.
      The sidecar is optional for Qwen4 35B-A3B.
    - **DFlash2** supports Qwen4 35B-A3B, Qwen3.8-27B and Inkling 2 Mini
@@ -39,6 +44,11 @@ Older presets retain unlimited thinking until a budget is explicitly saved.
    or tag and require explicit trust confirmation).
 5. Adjust settings, Save preset (or Save as for a new name), then Start Gufo.
    Wait for Ready before connecting your API client.
+
+For a safetensors extension, select the checkpoint directory as the main model
+and, if the extension supports a safetensors **DFlash2** draft, select the draft
+checkpoint directory in the **DFlash2 draft** field. Leave **Vision projector**
+blank when vision weights are already included in the checkpoint directory.
 
 The GUI defaults to 32K context, one session, a 2,048-token output limit,
 temperature 1, top-p 0.95, top-k 20, and min-p 0. Choose settings appropriate
@@ -133,8 +143,9 @@ migrate to On or Off. RAM caching can be disabled explicitly, sized automaticall
 More options exposes sessions, penalties and continuation cache settings.
 Gufo manages draft lengths automatically; retired draft-token preset values are
 ignored without rewriting the preset on load. Disk caching is off
-by default. Start checks filesystem paths, GGUF magic, split-file presence
-and numeric inputs; it cannot guarantee model compatibility or available VRAM.
+by default. Start checks filesystem paths, GGUF magic, split-file presence,
+safetensors checkpoint metadata and numeric inputs; it cannot guarantee model
+compatibility or available VRAM.
 The command preview shows the native argument list. Logs retain 300 lines.
 
 **Text adapters** are saved per preset as an ordered list of LoRA adapters and

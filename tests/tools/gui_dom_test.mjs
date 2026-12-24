@@ -353,7 +353,7 @@ test("main model picker uses the updated Models folder after restoring settings"
     if (url.startsWith("/api/browse?")) {
       const { searchParams } = new URL(url, "http://localhost");
       const path = searchParams.get("path");
-      const entries = path === newFolder && searchParams.get("kind") === "gguf"
+      const entries = path === newFolder && ["gguf", "model"].includes(searchParams.get("kind"))
         ? [{ name: "new.gguf", path: newModel, directory: false, shards: 1 }]
         : [];
       response = { path, parent: path, roots: [oldFolder], entries };
@@ -382,6 +382,94 @@ test("main model picker uses the updated Models folder after restoring settings"
   assert.equal(env.$("picker-path").value, newFolder);
   env.$("picker-entries").querySelector("button").click();
   assert.equal(env.$("model").value, newModel);
+});
+
+test("generic family selects safetensors checkpoint folders without changing GGUF families", async (t) => {
+  const env = await setup(t);
+  const { createSettingsForm } = await env.use("settings-form.js");
+  const { initFilePicker } = await env.use("file-picker.js");
+  const { setLanguage, t: translate } = await env.use("i18n.js");
+  const form = createSettingsForm(env.initial.settings, env.initial.families, env.initial.modes, () => {});
+
+  assert.equal(env.$("model-format").textContent, "GGUF / safetensors");
+  assert.equal(env.window.document.querySelector('[data-browse="model"]').dataset.kind, "model");
+  assert.match(env.$("model").placeholder, /safetensors checkpoint folder/);
+  assert.equal(env.window.document.querySelector('[data-browse="dflash_model"]').dataset.kind, "model");
+  edit(env, "speculative", "dflash2");
+  assert.match(env.$("dflash_model").placeholder, /GGUF or checkpoint folder/);
+  assert.match(env.$("speculative-hint").textContent, /draft file or checkpoint folder/);
+
+  edit(env, "model_family", "qwen4_35b_a3b");
+  assert.equal(env.$("model-format").textContent, "GGUF");
+  assert.equal(env.window.document.querySelector('[data-browse="model"]').dataset.kind, "gguf");
+  assert.equal(env.window.document.querySelector('[data-browse="dflash_model"]').dataset.kind, "gguf");
+  assert.equal(env.$("model").placeholder, "Choose a model or its first shard");
+  assert.equal(env.$("speculative-hint").textContent, "Match the draft file to your main model.");
+  edit(env, "model_family", "generic");
+  edit(env, "speculative", "dflash2");
+
+  const modelsDir = "D:\\models";
+  const checkpoint = "D:\\models\\Checkpoint-INT4";
+  const assistant = "E:\\drafts\\Checkpoint-INT4-assistant";
+  edit(env, "models_dir", modelsDir);
+  const browsed = [];
+  env.window.fetch = async (url) => {
+    const { searchParams } = new URL(url, "http://localhost");
+    const reqPath = searchParams.get("path");
+    assert.equal(searchParams.get("kind"), "model");
+    browsed.push(reqPath);
+    if (reqPath === assistant) {
+      return { ok: true, json: async () => ({
+        path: assistant, parent: "E:\\drafts", roots: ["E:\\"],
+        entries: [{ name: "model.safetensors", path: `${assistant}\\model.safetensors`, directory: false, shards: 1 }],
+      }) };
+    }
+    return { ok: true, json: async () => ({
+      path: checkpoint, parent: modelsDir, roots: ["D:\\"],
+      entries: [
+        { name: "assistant.safetensors", path: `${checkpoint}\\assistant.safetensors`, directory: true, shards: 1 },
+        { name: "main.gguf", path: `${modelsDir}\\main.gguf`, directory: false, shards: 1 },
+        { name: "model-00001-of-00004.safetensors", path: `${checkpoint}\\model-00001-of-00004.safetensors`, directory: false, shards: 4 },
+      ],
+    }) };
+  };
+  initFilePicker("D:\\");
+  env.window.document.querySelector('[data-browse="model"]').click(); await tick();
+  assert.equal(browsed.at(-1), modelsDir);
+  assert.equal(env.$("select-folder").hidden, false);
+  assert.match(env.$("picker-hint").textContent, /select their checkpoint folder/);
+  const previewRows = env.$("picker-entries").querySelectorAll(".file-preview");
+  assert.equal(previewRows.length, 1);
+  assert.match(previewRows[0].textContent, /SAFE/);
+  assert.match(previewRows[0].textContent, /4 shards/);
+  const dirButton = env.$("picker-entries").querySelector("button");
+  assert.ok(dirButton);
+  assert.match(dirButton.textContent, /DIR/);
+  assert.match(dirButton.textContent, /assistant\.safetensors/);
+
+  env.$("select-folder").click();
+  assert.equal(form.values().model, checkpoint);
+  assert.equal(env.$("model-filename").textContent, "Checkpoint-INT4");
+
+  // Reopening the DFlash2 picker starts at the existing draft folder rather than models_dir.
+  edit(env, "speculative", "dflash2");
+  edit(env, "dflash_model", assistant);
+  env.window.document.querySelector('[data-browse="dflash_model"]').click(); await tick();
+  assert.equal(browsed.at(-1), assistant);
+  env.$("select-folder").click();
+  assert.equal(form.values().dflash_model, assistant);
+  assert.equal(env.$("dflash_model-filename").textContent, "Checkpoint-INT4-assistant");
+
+  // Chinese localization covers dynamic placeholders, aria-labels, hints, and server errors.
+  setLanguage("zh-CN");
+  assert.equal(env.$("model").placeholder, "选择 GGUF 文件或 safetensors 检查点目录");
+  assert.equal(env.window.document.querySelector('[data-browse="model"]').getAttribute("aria-label"), "选择主模型或检查点目录");
+  assert.equal(env.$("dflash_model").placeholder, "匹配的 DFlash2 草稿模型 GGUF 文件或检查点目录");
+  assert.equal(env.$("speculative-hint").textContent, "请选择与主模型匹配的草稿文件或检查点目录。");
+  assert.equal(translate("Model: invalid config.json."), "主模型：config.json 无效。");
+  assert.equal(translate("DFlash2 draft: missing safetensors shard model-00002-of-00002.safetensors."),
+    "DFlash2 草稿模型：缺少 safetensors 分片 model-00002-of-00002.safetensors。");
+  assert.equal(translate("Model: invalid safetensors shard name in the index."), "主模型：索引中的 safetensors 分片名称无效。");
 });
 
 test("runtime display reports the launch snapshot independently of form edits", async (t) => {

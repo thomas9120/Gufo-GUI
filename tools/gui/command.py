@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from files import check_gguf
+from files import check_gguf, check_model
 from models import MODEL_FAMILIES
 from settings import ADAPTER_FLAGS, ADAPTER_INACTIVE_FLAG, ADAPTER_KINDS, validate_settings
 
@@ -73,15 +73,20 @@ def build_command(values, *, check_files=False, extension_info=None):
     if not isinstance(draft_options, dict):
         draft_options = {}
     draft = selected_draft(settings)
-    projector = None if MODEL_FAMILIES[settings["model_family"]].get("text_only") else settings["mmproj"]
+    family = MODEL_FAMILIES[settings["model_family"]]
+    projector = None if family.get("text_only") else settings["mmproj"]
+    weight_formats = family.get("weight_formats", ("gguf",))
+    allow_safetensors = "safetensors" in weight_formats
     if check_files:
         if not settings["executable"] or not Path(settings["executable"]).is_file():
             raise ValueError("Select gufo.exe from a built Gufo directory, with its runtime DLLs.")
-        check_gguf(settings["model"], "Model", sharded=True)
+        check_model(settings["model"], "Model", sharded=True, allow_safetensors=allow_safetensors)
         if projector:
             check_gguf(projector, "Vision projector")
         if draft is not None:
-            check_gguf(draft, DRAFT_MODES[settings["speculative"]]["label"], sharded=True)
+            allow_safe_draft = allow_safetensors and settings["speculative"] in family.get("safetensors_draft_modes", ())
+            check_model(draft, DRAFT_MODES[settings["speculative"]]["label"], sharded=True,
+                        allow_safetensors=allow_safe_draft)
         if settings["cache_disk"]:
             directory = Path(settings["cache_disk_dir"])
             if any(path.exists() and not path.is_dir() for path in (directory, *directory.parents)):
