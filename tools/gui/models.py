@@ -15,6 +15,8 @@ MODEL_FAMILIES = {
         "defaults": {},
         "weight_formats": ("gguf", "safetensors"),
         "safetensors_draft_modes": ("dflash2",),
+        # Extension and custom models may carry a built-in MTP head.
+        "optional_draft_modes": ("mtp",),
         "hint": ("Choose GGUF files or safetensors checkpoint folders. "
                  "Gufo checks artifact compatibility when loading."),
     },

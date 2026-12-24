@@ -119,8 +119,13 @@ class ConfigTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "first shard"):
                 check_gguf(str(root / "模型-00002-of-00003.gguf"), "Model", sharded=True)
             settings.update(speculative="mtp")
+            # Generic family allows built-in MTP without a separate sidecar file.
+            builtin_mtp = build_command(settings, check_files=True)
+            self.assertEqual(builtin_mtp[builtin_mtp.index("--speculative") + 1], "mtp")
+            self.assertNotIn("--mtp-model", builtin_mtp)
+            # Families without a built-in MTP head still require the sidecar file.
             with self.assertRaisesRegex(ValueError, "MTP sidecar"):
-                build_command(settings, check_files=True)
+                build_command(settings | {"model_family": "qwen38_flash_next"}, check_files=True)
             sidecar = root / "mtp & sidecar.gguf"
             sidecar.write_bytes(b"GGUF")
             settings.update(mtp_model=str(sidecar), mmproj=str(sidecar))
