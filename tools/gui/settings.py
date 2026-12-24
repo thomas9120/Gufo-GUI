@@ -12,7 +12,7 @@ from models import MODEL_FAMILIES, REASONING_LEVELS, SPECULATIVE_MODES, validate
 
 
 ROOT = Path(__file__).resolve().parents[2]
-PATH_FIELDS = ("executable", "models_dir", "model", "mtp_model", "dflash_model", "dspark_model", "mmproj", "cache_disk_dir")
+PATH_FIELDS = ("executable", "models_dir", "model", "mtp_model", "dflash_model", "dfly_model", "dspark_model", "mmproj", "cache_disk_dir")
 PROVIDER_OPTION_NAME = re.compile(r"^--[a-z0-9][a-z0-9-]*$")
 MAX_PROVIDER_OPTIONS = 64
 MAX_TEXT_ADAPTERS = 32
@@ -67,6 +67,7 @@ DEFAULTS = {
     "model_family": "generic",
     "mtp_model": "",
     "dflash_model": "",
+    "dfly_model": "",
     "dspark_model": "",
     "mmproj": "",  # Empty means engine auto-discovery, not disabled vision.
     "context": 32768,

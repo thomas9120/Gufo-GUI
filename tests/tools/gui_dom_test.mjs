@@ -921,6 +921,75 @@ test("extension options render dynamically, track dirty state, clear draft optio
   assert.equal(Object.keys(form.values().provider_options).length, 2);
 });
 
+test("DFly appears as a speculative drafter and preserves its path in presets", async (t) => {
+  const env = await setup(t);
+  const { createSettingsForm, sameSettings } = await env.use("settings-form.js");
+  const hy4Extensions = {
+    available: true,
+    error: "",
+    extensions: [{ name: "hy4flash", version: "0.6.0", builtin: false, installed: true, status: "ready" }],
+    excluded: [],
+    providers: [{ id: "hy4flash", extension: "hy4flash", available: true, reason: "", speculative: ["dfly"] }],
+    options: [
+      { name: "--dfly-model", type: "path", help: "DFly2 drafter", providers: ["hy4flash"], extensions: ["hy4flash"], draft_mode: "dfly" },
+      { name: "--dfly-draft-tokens", type: "integer", help: "Draft tokens", providers: ["hy4flash"], extensions: ["hy4flash"], draft_mode: "" },
+    ],
+    draft_options: { "--dfly-model": { provider: "hy4flash", extension: "hy4flash", mode: "dfly" } },
+  };
+  const form = createSettingsForm(
+    { ...env.initial.settings, model_family: "generic", speculative: "off", provider_options: {} },
+    env.initial.families,
+    env.initial.modes,
+    () => {},
+  );
+  assert.equal(Array.from(env.$("speculative").options, (option) => option.value).includes("dfly"), false);
+  form.setExtensions(hy4Extensions);
+  assert.equal(Array.from(env.$("speculative").options, (option) => option.value).includes("dfly"), true);
+
+  edit(env, "speculative", "dfly");
+  assert.equal(env.window.document.querySelector('[data-speculative-file="dfly_model"]').hidden, false);
+  assert.equal(env.window.document.querySelector('[data-provider-option="--dfly-model"]').closest(".ext-option").hidden, true);
+  edit(env, "dfly_model", "C:\\models\\dfly2");
+  let values = form.values();
+  assert.equal(values.speculative, "dfly");
+  assert.equal(values.dfly_model, "C:\\models\\dfly2");
+  assert.equal(values.provider_options["--dfly-model"], undefined);
+  form.apply(values);
+  assert.equal(env.$("speculative").value, "dfly");
+  assert.equal(env.$("dfly_model").value, "C:\\models\\dfly2");
+
+  edit(env, "speculative", "off");
+  values = form.values();
+  assert.equal(values.dfly_model, "");
+  assert.equal(values.provider_options["--dfly-model"], undefined);
+
+  // Legacy presets stay untouched until DFly is explicitly selected.
+  const legacySettings = {
+    ...env.initial.settings,
+    model_family: "generic",
+    speculative: "off",
+    dfly_model: "",
+    provider_options: { "--dfly-model": "C:\\models\\legacy-dfly", "--dfly-draft-tokens": 5 },
+  };
+  form.apply(legacySettings);
+  assert.equal(sameSettings(form.values(), legacySettings), true);
+  assert.equal(env.$("speculative").value, "off");
+  edit(env, "speculative", "dfly");
+  assert.equal(env.$("dfly_model").value, "C:\\models\\legacy-dfly");
+  values = form.values();
+  assert.equal(values.dfly_model, "C:\\models\\legacy-dfly");
+  assert.equal(values.provider_options["--dfly-model"], "C:\\models\\legacy-dfly");
+  assert.equal(values.provider_options["--dfly-draft-tokens"], 5);
+
+  // Switching to a family without DFly support clears the dedicated field and draft flags.
+  edit(env, "model_family", "qwen38_27b");
+  values = form.values();
+  assert.equal(values.speculative, "off");
+  assert.equal(values.dfly_model, "");
+  assert.equal(values.provider_options["--dfly-model"], undefined);
+  assert.equal(values.provider_options["--dfly-draft-tokens"], 5);
+});
+
 test("refreshing extensions updates dynamic provider options and command preview", async (t) => {
   const env = await setup(t);
   const requests = [];
