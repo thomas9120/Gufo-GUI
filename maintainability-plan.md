@@ -111,17 +111,17 @@ shellcheck -x -P tools/linux -S warning launch-gui.sh tools/linux/*.sh
 - `tests/tools/gui_contracts_test.py`
 
 **Checklist:**
-- [ ] Introduce a `FieldSpec` dataclass (or typed dict table) `FIELDS` in `tools/gui/settings.py` covering every launcher setting:
+- [x] Introduce a `FieldSpec` dataclass (or typed dict table) `FIELDS` in `tools/gui/settings.py` covering every launcher setting:
   - `default` (or callable default for runtime values like `executable`, `models_dir`, `cache_disk_dir`)
   - `kind` (`"int"`, `"float"`, `"bool"`, `"str"`, `"enum"`, `"path"`, `"adapters"`, `"provider_options"`)
   - `min`, `max`, `exclusive_min=False`, `choices=None`
   - `cli_flag=None` (for straightforward `--flag value` fields) and `cli_flags=()` (for multi-flag or special fields like `cache_disk`, `cache_ram_off`, `reasoning_budget`)
-- [ ] Keep backward-compatible derived views (`DEFAULTS`, `INTEGER_LIMITS`, `FLOAT_LIMITS`, `ENUMS`, `PATH_FIELDS`) computed from `FIELDS` so existing callers and tests stay intact.
-- [ ] Derive the emitted portion of `CORE_CLI_FLAGS` from `FIELDS` + `SPECULATIVE_MODES`, keeping only intentionally reserved/legacy flags (`-h`, `--help`, `-m`, `--draft-tokens`, `--min-draft-tokens`, `--draft-policy`) in a small `RESERVED_CLI_FLAGS` constant.
-- [ ] Derive `CLI_FIELDS` in `tools/gui/command.py` from `FIELDS` (all entries with simple `cli_flag` emission).
-- [ ] Add a small helper in `settings.py` (e.g. `html_bounds(name)`) returning `min`, `max`, `step` (mapping `exclusive_min=True` to `"0.000001"` in one place), pass it to `index.html` from `server.py`, and render `min`/`max`/`step` attributes in `index.html` from it instead of hardcoding `4294967295`, `2147483647`, `9007199254740991`, `0.000001`, etc.
-- [ ] Keep hand-crafted HTML layout, fieldsets, and `data-i18n` hints intact — do **not** generate "More options" inputs from JS.
-- [ ] Leave room in validation for per-field predicates (e.g. `max_tokens != 0`, and future discontinuous rules like `--stall-timeout-ms` from `todo.md`).
+- [x] Keep backward-compatible derived views (`DEFAULTS`, `INTEGER_LIMITS`, `FLOAT_LIMITS`, `ENUMS`, `PATH_FIELDS`) computed from `FIELDS` so existing callers and tests stay intact.
+- [x] Derive the emitted portion of `CORE_CLI_FLAGS` from `FIELDS` + `SPECULATIVE_MODES`, keeping only intentionally reserved/legacy flags (`-h`, `--help`, `-m`, `--draft-tokens`, `--min-draft-tokens`, `--draft-policy`) in a small `RESERVED_CLI_FLAGS` constant.
+- [x] Derive `CLI_FIELDS` in `tools/gui/command.py` from `FIELDS` (all entries with simple `cli_flag` emission).
+- [x] Add a small helper in `settings.py` (e.g. `html_bounds(name)`) returning `min`, `max`, `step` (mapping `exclusive_min=True` to `"0.000001"` in one place), pass it to `index.html` from `server.py`, and render `min`/`max`/`step` attributes in `index.html` from it instead of hardcoding `4294967295`, `2147483647`, `9007199254740991`, `0.000001`, etc.
+- [x] Keep hand-crafted HTML layout, fieldsets, and `data-i18n` hints intact — do **not** generate "More options" inputs from JS.
+- [x] Leave room in validation for per-field predicates (e.g. `max_tokens != 0`, and future discontinuous rules like `--stall-timeout-ms` from `todo.md`).
 
 **Verify:**
 - Run the full Python GUI suite (Phase 1's HTML-bounds and `CORE_CLI_FLAGS` guards verify zero drift) and `gui_dom_test.mjs`.

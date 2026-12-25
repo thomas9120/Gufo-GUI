@@ -4,14 +4,10 @@ from pathlib import Path
 
 from files import check_gguf, check_model
 from models import MODEL_FAMILIES, SPECULATIVE_MODES
-from settings import ADAPTER_FLAGS, ADAPTER_INACTIVE_FLAG, ADAPTER_KINDS, validate_settings
+from settings import ADAPTER_FLAGS, ADAPTER_INACTIVE_FLAG, ADAPTER_KINDS, FIELDS, validate_settings
 
 
-CLI_FIELDS = (
-    "context", "max_tokens", "think", "served_model_name", "temperature",
-    "top_k", "top_p", "min_p", "seed", "repeat_penalty", "repeat_last_n",
-    "frequency_penalty", "presence_penalty",
-)
+CLI_FIELDS = tuple((name, spec.cli_flag) for name, spec in FIELDS.items() if spec.cli_flag)
 
 def selected_draft(settings):
     """The speculative mode's native draft file, or None when its family leaves it optional and it is unset.
@@ -153,8 +149,8 @@ def build_command(values, *, check_files=False, extension_info=None):
     command = [settings["executable"], "serve", "--host", settings["host"],
                "--port", str(settings["port"]), "--sessions", str(settings["sessions"]),
                "llm", "--model", settings["model"]]
-    for key in CLI_FIELDS:
-        command.extend(["--" + key.replace("_", "-"), str(settings[key])])
+    for key, flag in CLI_FIELDS:
+        command.extend([flag, str(settings[key])])
     if settings["reasoning_budget"] >= 0:
         command.extend(["--reasoning-budget", str(settings["reasoning_budget"])])
     command.extend(["--preserve-thinking", settings["preserve_thinking"]])

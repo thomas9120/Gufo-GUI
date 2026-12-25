@@ -16,12 +16,16 @@ from command import build_command
 from launcher_process import ProcessManager
 from models import SPECULATIVE_MODES
 from server import create_app
-from settings import (ADAPTER_FLAGS, CORE_CLI_FLAGS, DEFAULTS, FLOAT_LIMITS,
-                      INTEGER_LIMITS, validate_settings)
+from settings import (ADAPTER_FLAGS, CORE_CLI_FLAGS, DEFAULTS, EXCLUSIVE_ZERO_HTML_MIN,
+                      FIELDS, FLOAT_LIMITS, INTEGER_LIMITS, validate_settings)
 
 
-COMPOUND_FIELDS = frozenset({"provider_options", "lora_adapters"})
-EXCLUSIVE_ZERO_FIELDS = frozenset({"top_p", "repeat_penalty"})
+COMPOUND_FIELDS = frozenset(
+    name for name, spec in FIELDS.items() if spec.kind in ("provider_options", "adapters")
+)
+EXCLUSIVE_ZERO_FIELDS = frozenset(
+    name for name, spec in FIELDS.items() if spec.exclusive_min
+)
 CLI_FLAG_RE = re.compile(r"^--[a-z0-9][a-z0-9-]*$")
 
 
@@ -168,7 +172,7 @@ class GuiContractsTest(unittest.TestCase):
                 self.assertEqual(attrs.get("step"), "any")
                 self.assertEqual(float(attrs["max"]), float(high))
                 if key in EXCLUSIVE_ZERO_FIELDS:
-                    self.assertEqual(attrs.get("min"), "0.000001")
+                    self.assertEqual(attrs.get("min"), EXCLUSIVE_ZERO_HTML_MIN)
                     with self.assertRaises(ValueError):
                         validate_settings({key: 0})
                 else:
