@@ -14,7 +14,8 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/installer"))
 from core import (BRANCH, GUI_REPOSITORY, REPOSITORY, Installer, Options, Runner,
-                  describe_plan, load_options, operation_lock, parse_event, save_options)
+                  describe_plan, github_repo_slug, is_official_repository, load_options,
+                  operation_lock, parse_event, save_options, validate_branch, validate_repository)
 from main import main
 
 
@@ -304,3 +305,26 @@ class InstallerTest(unittest.TestCase):
              patch("main.Installer.update_gui") as update_gui:
             self.assertEqual(main(), 0)
             update_gui.assert_not_called()
+
+    def test_repo_and_branch_validators_match_shared_parity_vectors(self):
+        vectors = json.loads((ROOT / "tests/tools/installer_vectors.json").read_text(encoding="utf-8"))
+        for entry in vectors["repositories"]["valid"]:
+            url = entry["url"]
+            with self.subTest(valid_repo=url):
+                self.assertEqual(github_repo_slug(url), entry["slug"])
+                self.assertEqual(is_official_repository(url), entry["official"])
+                self.assertEqual(validate_repository(url), url)
+        self.assertIsNone(github_repo_slug(""))
+        for url in vectors["repositories"]["invalid"]:
+            with self.subTest(invalid_repo=url):
+                self.assertIsNone(github_repo_slug(url))
+                self.assertFalse(is_official_repository(url))
+                with self.assertRaises(ValueError):
+                    validate_repository(url)
+        for branch in vectors["branches"]["valid"]:
+            with self.subTest(valid_branch=branch):
+                self.assertEqual(validate_branch(branch), branch)
+        for branch in vectors["branches"]["invalid"]:
+            with self.subTest(invalid_branch=branch):
+                with self.assertRaises(ValueError):
+                    validate_branch(branch)

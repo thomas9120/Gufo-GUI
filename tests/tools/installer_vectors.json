@@ -1,0 +1,80 @@
+{
+  "repositories": {
+    "valid": [
+      {
+        "url": "https://github.com/gufo-org/gufo.git",
+        "slug": "gufo-org/gufo",
+        "official": true
+      },
+      {
+        "url": "https://github.com/Gufo-Org/GUFO.git",
+        "slug": "gufo-org/gufo",
+        "official": true
+      },
+      {
+        "url": "https://github.com/alice/my_gufo-fork.git",
+        "slug": "alice/my_gufo-fork",
+        "official": false
+      },
+      {
+        "url": "https://github.com/a/b.git",
+        "slug": "a/b",
+        "official": false
+      },
+      {
+        "url": "https://github.com/org-1/repo.v2_test.git",
+        "slug": "org-1/repo.v2_test",
+        "official": false
+      }
+    ],
+    "invalid": [
+      "https://github.com/owner/repo",
+      "http://github.com/owner/repo.git",
+      "git@github.com:owner/repo.git",
+      "ssh://git@github.com/owner/repo.git",
+      "https://gitlab.com/owner/repo.git",
+      "--upload-pack=bad",
+      "https://github.com/owner/..git",
+      "https://github.com/owner/...git",
+      "https://github.com/-bad/repo.git",
+      "https://github.com/bad-/repo.git",
+      "https://github.com/owner/repo.git/extra",
+      "https://github.com/owner/repo.git?x=1",
+      "https://github.com/owner/repo name.git"
+    ]
+  },
+  "branches": {
+    "valid": [
+      "main",
+      "dev",
+      "feat/new-arch",
+      "release/v1.2.3",
+      "user_1/topic-2.0",
+      "a"
+    ],
+    "invalid": [
+      "-bad",
+      "/leading",
+      ".hidden",
+      "feat/",
+      "feat.",
+      "bad.lock",
+      "dir/sub.lock",
+      "dir.lock/sub",
+      "bad..branch",
+      "a//b",
+      "a/.b",
+      "a@{0}",
+      "@",
+      "bad branch",
+      "bad\tbranch",
+      "bad~1",
+      "bad^1",
+      "bad:ref",
+      "bad?ref",
+      "bad*ref",
+      "bad[0]",
+      "bad\\ref"
+    ]
+  }
+}

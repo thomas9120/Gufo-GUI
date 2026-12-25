@@ -1,7 +1,7 @@
 // npm install --prefix build/gui-test-js --no-save --package-lock=false jsdom@26.1.0
 // node --experimental-vm-modules --test tests/tools/gui_dom_test.mjs
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 import { setup, edit, tick } from "./gui_dom_helpers.mjs";
 import "./gui_runtime_dom_test.mjs";
@@ -2094,4 +2094,69 @@ test("backup export displays the server's size warning and still downloads", asy
   assert.equal(downloads, 2);
   assert.equal(env.$("notice").textContent, "Presets backed up: 1. Unsaved form edits are not included.");
   assert.equal(env.$("notice").classList.contains("success"), true);
+});
+
+async function readStaticJsFiles() {
+  const staticDir = new URL("../../tools/gui/static/", import.meta.url);
+  const names = (await readdir(staticDir)).filter((name) => name.endsWith(".js")).sort();
+  return Promise.all(names.map(async (name) => ({
+    name,
+    source: await readFile(new URL(name, staticDir), "utf8"),
+  })));
+}
+
+function unescapeJsString(quote, body) {
+  return body.replace(new RegExp(`\\\\${quote}`, "g"), quote).replace(/\\\\/g, "\\");
+}
+
+test("every literal $('id') in static JS exists in the rendered page", async (t) => {
+  const env = await setup(t, null);
+  const files = await readStaticJsFiles();
+  const missing = [];
+  let checked = 0;
+  for (const { name, source } of files) {
+    for (const match of source.matchAll(/(?<![.\w$])\$\(\s*(["'])([^"']+)\1\s*\)/g)) {
+      checked += 1;
+      const id = match[2];
+      if (!env.$(id)) missing.push(`${name}: $("${id}")`);
+    }
+  }
+  assert.ok(checked > 100, `Expected >100 static DOM ID references, found ${checked}`);
+  assert.deepEqual(missing, [], `Static JS references missing DOM IDs:\n${missing.join("\n")}`);
+});
+
+test("every literal JS i18n string has a zh-CN translation", async (t) => {
+  const env = await setup(t, null);
+  const { messages } = await env.use("locales/zh-CN.js");
+  const files = await readStaticJsFiles();
+  const missing = [];
+  let checked = 0;
+  const directPatterns = [
+    /(?<![.\w$])(?:t|notice|showNotice|option)\(\s*(["'])((?:\\.|(?!\1).)*)\1/g,
+    /(?<![.\w$])text\(\s*(?:[^(),\n]|\([^()]*\))+,\s*(["'])((?:\\.|(?!\1).)*)\1/g,
+    /(?:setAttribute\(\s*["']data-i18n[^"']*["']\s*,|dataset\.i18n\w*\s*=)\s*(["'])((?:\\.|(?!\1).)*)\1/g,
+  ];
+  const ternaryPattern =
+    /(?<![.\w$])text\(\s*(?:[^(),\n]|\([^()]*\))+,\s*[^?,;\n]+\?\s*(["'])((?:\\.|(?!\1).)*)\1\s*:\s*(["'])((?:\\.|(?!\3).)*)\3/g;
+
+  for (const { name, source } of files) {
+    for (const pattern of directPatterns) {
+      for (const match of source.matchAll(pattern)) {
+        const key = unescapeJsString(match[1], match[2]);
+        if (!key) continue;
+        checked += 1;
+        if (!Object.hasOwn(messages, key)) missing.push(`${name}: ${JSON.stringify(key)}`);
+      }
+    }
+    for (const match of source.matchAll(ternaryPattern)) {
+      for (const [quote, body] of [[match[1], match[2]], [match[3], match[4]]]) {
+        const key = unescapeJsString(quote, body);
+        if (!key) continue;
+        checked += 1;
+        if (!Object.hasOwn(messages, key)) missing.push(`${name}: ${JSON.stringify(key)}`);
+      }
+    }
+  }
+  assert.ok(checked >= 100, `Expected >=100 JS i18n literals, found ${checked}`);
+  assert.deepEqual(missing, [], `Untranslated JS i18n literals:\n${missing.join("\n")}`);
 });
