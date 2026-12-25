@@ -262,7 +262,7 @@ Each sub-item is independent and can be tackled whenever touching that area:
   - Remove or archive `webui-setup-plan.md` from repo root (all tasks complete).
   - Trim completed `[x]` Phase 1 & Phase 2 Gufo Extensions checklists from `todo.md` so it stays a focused active backlog.
   - Split `tools/gui/README.md` into a user guide and a concise developer guide (e.g., `docs/gui-development.md`: architecture map + "How to add a flag / speculative mode / model family").
-- [ ] **Split `tests/tools/gui_dom_test.mjs` (~2,100 lines)**:
+- [x] **Split `tests/tools/gui_dom_test.mjs` (~2,100 lines)**:
   - Break into feature-aligned test modules imported by `gui_dom_test.mjs` (or discovered via `node --test`), e.g. `gui_i18n_dom_test.mjs`, `gui_presets_dom_test.mjs`, `gui_extensions_dom_test.mjs`, `gui_adapters_dom_test.mjs`, `gui_setup_dom_test.mjs` — matching `gui_runtime_dom_test.mjs` and the `gui_*_test.py` layout.
 
 ---
