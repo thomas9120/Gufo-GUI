@@ -121,7 +121,8 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
     @app.get("/")
     def index():
         return render_template("index.html", token=token, request_limits=REQUEST_LIMITS,
-                               adapter_kinds=ADAPTER_KINDS, inactive_flag=ADAPTER_INACTIVE_FLAG)
+                               adapter_kinds=ADAPTER_KINDS, inactive_flag=ADAPTER_INACTIVE_FLAG,
+                               modes=SPECULATIVE_MODES)
 
     @app.get("/logo.jpg")
     def logo():

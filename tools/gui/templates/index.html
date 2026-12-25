@@ -62,23 +62,14 @@
           <div class="divider"></div>
           <label for="speculative" data-i18n="Speculative decoding">Speculative decoding</label>
           <select id="speculative" name="speculative"></select>
-          <div data-speculative-file="mtp_model" hidden><label for="mtp_model"><span class="i18n-text" data-i18n="MTP sidecar">MTP sidecar</span> <span class="optional" data-speculative-optional data-i18n="optional" hidden>optional</span></label>
-            <div class="path-row"><input id="mtp_model" name="mtp_model" type="text" spellcheck="false" placeholder="Matching shared Q8_0 sidecar" data-i18n-placeholder="Matching shared Q8_0 sidecar"><button type="button" data-browse="mtp_model" data-kind="gguf" aria-label="Choose MTP sidecar" data-i18n="Choose" data-i18n-aria-label="Choose MTP sidecar">Choose</button></div>
-            <p id="mtp_model-filename" class="selected-file"></p>
+          {% for mode_id, spec in modes.items() if spec.file_field %}
+          <div data-speculative-file="{{ spec.file_field }}" hidden>
+            <label for="{{ spec.file_field }}"><span class="i18n-text" data-i18n="{{ spec.field_label }}">{{ spec.field_label }}</span> <span class="optional" data-speculative-optional data-i18n="optional" hidden>optional</span></label>
+            <div class="path-row"><input id="{{ spec.file_field }}" name="{{ spec.file_field }}" type="text" spellcheck="false"{% if spec.placeholder %} placeholder="{{ spec.placeholder }}" data-i18n-placeholder="{{ spec.placeholder }}"{% endif %}><button type="button" data-browse="{{ spec.file_field }}" data-kind="{{ spec.path_kind or 'gguf' }}" aria-label="{{ spec.aria_label }}" data-i18n="Choose" data-i18n-aria-label="{{ spec.aria_label }}">Choose</button></div>
+            <p id="{{ spec.file_field }}-filename" class="selected-file"></p>
+            {% if spec.field_hint %}<p class="hint" data-i18n="{{ spec.field_hint }}">{{ spec.field_hint }}</p>{% endif %}
           </div>
-          <div data-speculative-file="dflash_model" hidden><label for="dflash_model" data-i18n="DFlash2 draft">DFlash2 draft</label>
-            <div class="path-row"><input id="dflash_model" name="dflash_model" type="text" spellcheck="false" placeholder="Matching DFlash2 draft GGUF" data-i18n-placeholder="Matching DFlash2 draft GGUF"><button type="button" data-browse="dflash_model" data-kind="gguf" aria-label="Choose DFlash2 draft" data-i18n="Choose" data-i18n-aria-label="Choose DFlash2 draft">Choose</button></div>
-            <p id="dflash_model-filename" class="selected-file"></p>
-            <p class="hint" data-i18n="Uses Gufo&#x27;s adaptive DFlash2 defaults.">Uses Gufo's adaptive DFlash2 defaults.</p>
-          </div>
-          <div data-speculative-file="dfly_model" hidden><label for="dfly_model" data-i18n="DFly2 draft">DFly2 draft</label>
-            <div class="path-row"><input id="dfly_model" name="dfly_model" type="text" spellcheck="false" placeholder="DFly2 or DFly2.1 file or checkpoint folder" data-i18n-placeholder="DFly2 or DFly2.1 file or checkpoint folder"><button type="button" data-browse="dfly_model" data-kind="path" aria-label="Choose DFly2 draft" data-i18n="Choose" data-i18n-aria-label="Choose DFly2 draft">Choose</button></div>
-            <p id="dfly_model-filename" class="selected-file"></p>
-          </div>
-          <div data-speculative-file="dspark_model" hidden><label for="dspark_model" data-i18n="DSpark support model">DSpark support model</label>
-            <div class="path-row"><input id="dspark_model" name="dspark_model" type="text" spellcheck="false"><button type="button" data-browse="dspark_model" data-kind="gguf" aria-label="Choose DSpark support model" data-i18n="Choose" data-i18n-aria-label="Choose DSpark support model">Choose</button></div>
-            <p id="dspark_model-filename" class="selected-file"></p>
-          </div>
+          {% endfor %}
           <p id="speculative-hint" class="hint" data-i18n="Match the draft file to your main model.">Match the draft file to your main model.</p>
           <div id="projector-options">
             <label for="mmproj"><span class="i18n-text" data-i18n="Vision projector">Vision projector</span> <span class="optional" data-i18n="optional">optional</span></label>

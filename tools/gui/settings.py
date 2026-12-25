@@ -12,7 +12,10 @@ from models import MODEL_FAMILIES, REASONING_LEVELS, SPECULATIVE_MODES, validate
 
 
 ROOT = Path(__file__).resolve().parents[2]
-PATH_FIELDS = ("executable", "models_dir", "model", "mtp_model", "dflash_model", "dfly_model", "dspark_model", "mmproj", "cache_disk_dir")
+SPECULATIVE_FILE_FIELDS = tuple(
+    spec["file_field"] for spec in SPECULATIVE_MODES.values() if spec.get("file_field")
+)
+PATH_FIELDS = ("executable", "models_dir", "model", *SPECULATIVE_FILE_FIELDS, "mmproj", "cache_disk_dir")
 PROVIDER_OPTION_NAME = re.compile(r"^--[a-z0-9][a-z0-9-]*$")
 MAX_PROVIDER_OPTIONS = 64
 MAX_TEXT_ADAPTERS = 32

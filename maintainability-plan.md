@@ -81,15 +81,15 @@ shellcheck -x -P tools/linux -S warning launch-gui.sh tools/linux/*.sh
 - `tests/tools/gui_config_test.py` / `tests/tools/gui_engine_alignment_test.py` / `tests/tools/gui_dom_test.mjs`
 
 **Checklist:**
-- [ ] Expand `SPECULATIVE_MODES` in `tools/gui/models.py` so each non-`off` entry holds all mode metadata:
+- [x] Expand `SPECULATIVE_MODES` in `tools/gui/models.py` so each non-`off` entry holds all mode metadata:
   - `label`, `file_field`, `field_label`, `aria_label`, `flag` (native CLI flag, e.g. `--mtp-model`) or `draft_flag` (extension option, e.g. `--dfly-model`)
   - `path_kind` (`"gguf"` or `"path"`), `placeholder`, `optional_placeholder` (optional), `safetensors_placeholder` (optional)
   - `field_hint` (optional, e.g. DFlash2's adaptive defaults note), `draft_hint` (optional)
   - Remove dead `options_id` from every entry and remove the dead branch at `settings-form.js:540-543`.
-- [ ] Derive speculative file fields in `tools/gui/settings.py` (`PATH_FIELDS`) from `SPECULATIVE_MODES` instead of listing `mtp_model`, `dflash_model`, `dfly_model`, `dspark_model` by hand.
-- [ ] Delete `DRAFT_MODES` in `tools/gui/command.py` and read `file_field`, `flag`, `draft_flag`, and `field_label` directly from `SPECULATIVE_MODES`.
-- [ ] Pass `modes=SPECULATIVE_MODES` from `server.py:index()` to `render_template("index.html", ...)` and replace the four hand-written `data-speculative-file` blocks at `index.html:65-81` with a Jinja loop over `modes.items()` (skipping `file_field is none`). Verify rendered `data-i18n*` attributes remain identical so `zh-CN.js` coverage stays green.
-- [ ] Replace hardcoded mode field checks in `tools/gui/static/settings-form.js`:
+- [x] Derive speculative file fields in `tools/gui/settings.py` (`PATH_FIELDS`) from `SPECULATIVE_MODES` instead of listing `mtp_model`, `dflash_model`, `dfly_model`, `dspark_model` by hand.
+- [x] Delete `DRAFT_MODES` in `tools/gui/command.py` and read `file_field`, `flag`, `draft_flag`, and `field_label` directly from `SPECULATIVE_MODES`.
+- [x] Pass `modes=SPECULATIVE_MODES` from `server.py:index()` to `render_template("index.html", ...)` and replace the four hand-written `data-speculative-file` blocks at `index.html:65-81` with a Jinja loop over `modes.items()` (skipping `file_field is none`). Verify rendered `data-i18n*` attributes remain identical so `zh-CN.js` coverage stays green.
+- [x] Replace hardcoded mode field checks in `tools/gui/static/settings-form.js`:
   - Lines `517-538`: compute placeholders from `spec.placeholder` / `spec.optional_placeholder` / `spec.safetensors_placeholder`.
   - Line `576` & line `639`: build the draft-file field list dynamically from `Object.values(modes).map(m => m.file_field).filter(Boolean)`.
   - Line `618`: generalize `$("dfly_model").value = migrated.dfly_model` to iterate over all extension-backed modes in `modes`.

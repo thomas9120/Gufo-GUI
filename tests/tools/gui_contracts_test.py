@@ -12,8 +12,9 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/gui"))
 
-from command import DRAFT_MODES, build_command
+from command import build_command
 from launcher_process import ProcessManager
+from models import SPECULATIVE_MODES
 from server import create_app
 from settings import (ADAPTER_FLAGS, CORE_CLI_FLAGS, DEFAULTS, FLOAT_LIMITS,
                       INTEGER_LIMITS, validate_settings)
@@ -106,13 +107,15 @@ def _all_emitted_core_flags():
             "cache_ram_off": True,
         },
     ]
-    for mode, spec in DRAFT_MODES.items():
+    for mode, spec in SPECULATIVE_MODES.items():
+        if not spec.get("flag"):
+            continue
         scenarios.append({
             "executable": exe,
             "model": model,
             "model_family": "generic",
             "speculative": mode,
-            spec["field"]: str(abs_root / f"{mode}.gguf"),
+            spec["file_field"]: str(abs_root / f"{mode}.gguf"),
         })
 
     flags = set()

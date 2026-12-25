@@ -2157,6 +2157,15 @@ test("every literal JS i18n string has a zh-CN translation", async (t) => {
       }
     }
   }
+  for (const [modeId, spec] of Object.entries(env.initial.modes || {})) {
+    for (const field of ["label", "field_label", "aria_label", "placeholder",
+      "optional_placeholder", "safetensors_placeholder", "field_hint", "draft_hint"]) {
+      const key = spec[field];
+      if (!key) continue;
+      checked += 1;
+      if (!Object.hasOwn(messages, key)) missing.push(`modes.${modeId}.${field}: ${JSON.stringify(key)}`);
+    }
+  }
   assert.ok(checked >= 100, `Expected >=100 JS i18n literals, found ${checked}`);
   assert.deepEqual(missing, [], `Untranslated JS i18n literals:\n${missing.join("\n")}`);
 });
