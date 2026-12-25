@@ -8,9 +8,11 @@ call "%GUFO_VCVARS%" >nul
 if errorlevel 1 exit /b %errorlevel%
 set "VCPKG_ROOT=%GUFO_SELECTED_VCPKG%"
 set "HIP_PATH=%GUFO_SELECTED_HIP%"
+rem Cargo repeats this path for each dependency, so keep it short to avoid Windows error 206.
 rem Launcher installs do not need the upstream developer warning stream.
 rem Re-discover former HTTP dependencies so removed vcpkg paths cannot leak into sdk/profile.cmake.
 call "%GUFO_CMAKE%" --preset windows-release -UCURL_DIR -UZLIB_INCLUDE_DIR -UZLIB_LIBRARY_RELEASE -UZLIB_LIBRARY_DEBUG ^
+  "-DGUFO_CARGO_TARGET_DIR=%GUFO_BUILD_DIR%\cargo" ^
   "-DCMAKE_MAKE_PROGRAM=%GUFO_NINJA%" "-DXRT_DIR=%XRT_DIR%" -DGUFO_ENABLE_WARNINGS=OFF "-DGUFO_EXTENSION_DIRS=%GUFO_EXTENSION_DIRS%"
 if errorlevel 1 exit /b %errorlevel%
 call :localize_loom_libdrm

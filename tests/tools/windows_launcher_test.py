@@ -314,6 +314,7 @@ Assert ($events.Count -eq 0) 'Build continued after failed pull'
         calls = [json.loads(line) for line in log.read_text().splitlines()]
         self.assertEqual(calls, [["--preset", "windows-release",
                                  "-UCURL_DIR", "-UZLIB_INCLUDE_DIR", "-UZLIB_LIBRARY_RELEASE", "-UZLIB_LIBRARY_DEBUG",
+                                 f"-DGUFO_CARGO_TARGET_DIR={tools / 'cargo'}",
                                  "-DCMAKE_MAKE_PROGRAM=" + environment["GUFO_NINJA"], "-DXRT_DIR=" + environment["XRT_DIR"],
                                  "-DGUFO_ENABLE_WARNINGS=OFF", "-DGUFO_EXTENSION_DIRS="],
                                 ["--build", "--preset", "windows-release", "--target", "gufo", "--parallel", "3"]])
