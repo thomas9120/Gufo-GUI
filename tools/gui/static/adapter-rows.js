@@ -209,12 +209,7 @@ export function createAdapterRows({ getProviderValues, getExtensionInfo, onStruc
     }
     const inactive = $("lora_init_without_apply");
     if (inactive) inactive.disabled = rows.length === 0;
-    renderSummary(rows.map((row) => {
-      const kind = row.querySelector('[data-adapter-field="kind"]')?.value || "lora";
-      const scaleInput = row.querySelector('[data-adapter-field="scale"]');
-      const scale = scaleInput ? (scaleInput.value === "" ? NaN : scaleInput.valueAsNumber) : NaN;
-      return { kind, scale };
-    }));
+    renderSummary(read());
   }
 
   function structureEdited() {

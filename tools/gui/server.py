@@ -419,8 +419,9 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
 
     @app.get("/api/status")
     def status():
+        ext_running = state.ext_manager.is_running()
         with state.status_lock:
-            return jsonify(state.manager.snapshot() | {"running": state.running})
+            return jsonify(state.manager.snapshot() | {"running": state.running, "extensions_running": ext_running})
 
     @app.post("/api/start")
     def start():

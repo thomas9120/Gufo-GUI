@@ -9,21 +9,28 @@ export const JOB_STATUS_BADGES = {
   restarting: ["Restarting", "status loading"],
 };
 
-export function createPoller(fn, intervalMs) {
+export function createPoller({ poll, onValue, onError, intervalMs }) {
   let timer = null;
   let generation = 0;
   let stopped = true;
 
   async function run(gen) {
     if (stopped || gen !== generation) return;
-    const isCurrent = () => !stopped && gen === generation;
-    const keepPolling = await fn(isCurrent);
-    if (keepPolling && isCurrent()) {
-      queue(intervalMs, gen);
+    let keepPolling = false;
+    try {
+      const value = await poll();
+      if (stopped || gen !== generation) return;
+      keepPolling = Boolean(onValue(value));
+    } catch (error) {
+      if (stopped || gen !== generation) return;
+      keepPolling = Boolean(onError?.(error));
+    }
+    if (keepPolling && !stopped && gen === generation) {
+      arm(intervalMs, gen);
     }
   }
 
-  function queue(delayMs, gen) {
+  function arm(delayMs, gen) {
     clearTimeout(timer);
     timer = null;
     if (stopped || gen !== generation) return;
@@ -46,7 +53,7 @@ export function createPoller(fn, intervalMs) {
       timer = null;
       stopped = false;
       const gen = ++generation;
-      queue(delayMs, gen);
+      arm(delayMs, gen);
     },
     stop() {
       stopped = true;

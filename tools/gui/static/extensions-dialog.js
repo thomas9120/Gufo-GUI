@@ -15,23 +15,26 @@ export function createExtensionsDialog({
   let catalogVersion = 0;
   let dialogSession = 0;
   let jobState = { state: "idle", logs: [] };
+  let externalRunning = null;
   let lastNotifiedKey = "";
 
-  const poller = createPoller(async (isCurrent) => {
-    try {
-      const snapshot = await api("extensions/job");
-      if (!isCurrent()) return false;
+  const isSessionOpen = (session) => session === dialogSession && $("extensions-dialog").open;
+
+  const poller = createPoller({
+    intervalMs: 800,
+    poll: () => api("extensions/job"),
+    onValue(snapshot) {
       renderJob(snapshot, { fromPoller: true });
       return runningJob();
-    } catch (error) {
-      if (!isCurrent()) return false;
+    },
+    onError(error) {
       text($("ext-dialog-error"), error.message);
       return false;
-    }
-  }, 800);
+    },
+  });
 
   function runningJob() {
-    return jobState.state === "running";
+    return externalRunning !== null ? externalRunning : jobState.state === "running";
   }
 
   // The last inspection of the selected executable, from the launcher or this job.
@@ -61,6 +64,7 @@ export function createExtensionsDialog({
   }
 
   function renderJob(snapshot, { fromPoller = false } = {}) {
+    externalRunning = null;
     jobState = snapshot || { state: "idle", logs: [] };
     const [label, cls] = JOB_STATUS_BADGES[jobState.state] || JOB_STATUS_BADGES.idle;
     text($("ext-job-status"), label);
@@ -257,15 +261,24 @@ export function createExtensionsDialog({
     }
   }
 
+  function syncExternalRunning(running) {
+    if ($("extensions-dialog").open) return;
+    externalRunning = running;
+    if (!running && jobState.state === "running") {
+      jobState = { ...jobState, state: "idle" };
+    }
+  }
+
   async function open() {
     const session = ++dialogSession;
+    externalRunning = null;
     $("extensions-dialog").showModal();
     updateButtons();
     await loadCatalog();
-    if (session !== dialogSession || !$("extensions-dialog").open) return;
+    if (!isSessionOpen(session)) return;
     try {
       const snapshot = await api("extensions/job");
-      if (session !== dialogSession || !$("extensions-dialog").open) return;
+      if (!isSessionOpen(session)) return;
       renderJob(snapshot);
     } catch { /* Ignore initial job check errors. */ }
   }
@@ -293,6 +306,7 @@ export function createExtensionsDialog({
   return {
     open,
     isRunning: runningJob,
+    syncExternalRunning,
     syncServerState: updateButtons,
     dispose() {
       dialogSession += 1;

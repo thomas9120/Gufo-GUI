@@ -305,10 +305,12 @@ class SetupJobManager:
                 on_line=lambda line: self._append_line(job_id, line),
             )
             if isinstance(plan, dict):
-                plan = dict(plan)
-                plan["is_official"] = installer_core.is_official_repository(
-                    plan.get("repository") or options.effective_repo
-                )
+                plan = {
+                    **plan,
+                    "is_official": installer_core.is_official_repository(
+                        plan.get("repository") or options.effective_repo
+                    ),
+                }
             with self.lock:
                 if self.job_id == job_id:
                     self.plan = plan

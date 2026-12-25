@@ -1146,15 +1146,18 @@ test("extensions dialog reports the engine extension API and blocks builds witho
   assert.equal(env.$("ext-catalog-list").querySelector("button[data-ext-action]").disabled, true);
 });
 
-test("closing extensions dialog cancels in-flight job polls and running jobs block Start and Setup", async (t) => {
+test("closing extensions dialog cancels in-flight job polls and status polling re-enables Start and Setup when done", async (t) => {
   const env = await setup(t);
   let jobPolls = 0;
   let resolveInFlightPoll = null;
   let nextJobState = { state: "idle", logs: [] };
+  let extensionsRunning = false;
 
   env.window.fetch = async (url) => {
     if (url === "/api/settings") return { ok: true, json: async () => structuredClone(env.initial) };
-    if (url === "/api/status") return { ok: true, json: async () => ({ state: "stopped", logs: [], pid: null }) };
+    if (url === "/api/status") {
+      return { ok: true, json: async () => ({ state: "stopped", logs: [], pid: null, extensions_running: extensionsRunning }) };
+    }
     if (url === "/api/preview") return { ok: true, json: async () => ({ command: "gufo" }) };
     if (url === "/api/extensions/catalog") {
       return {
@@ -1167,6 +1170,7 @@ test("closing extensions dialog cancels in-flight job polls and running jobs blo
       };
     }
     if (url === "/api/extensions/install") {
+      extensionsRunning = true;
       nextJobState = { state: "running", operation: "install", target: "lfm3", logs: ["Building..."] };
       return { ok: true, json: async () => structuredClone(nextJobState) };
     }
@@ -1207,23 +1211,57 @@ test("closing extensions dialog cancels in-flight job polls and running jobs blo
   assert.ok(resolveInFlightPoll);
   env.$("extensions-dialog").close();
 
-  // Resolving the stale in-flight response must not update logs or reschedule polling.
+  // Resolving the stale in-flight response must not update logs or reschedule dialog polling.
   resolveInFlightPoll();
   await tick(); await tick();
   assert.equal(env.$("ext-job-logs").textContent, "Building...");
   assert.equal(env.$("start-button").disabled, true);
   assert.equal(env.$("setup-action-install").disabled, true);
-  await new Promise((resolve) => setTimeout(resolve, 950));
-  assert.equal(jobPolls, 2);
 
-  // Reopening after the job finishes re-enables Start and Setup.
+  // Once the background extension task finishes on the server, the next /api/status poll
+  // re-enables Start and Setup even while the extensions dialog remains closed.
+  extensionsRunning = false;
   nextJobState = { state: "succeeded", operation: "install", target: "lfm3", exit_code: 0, logs: ["Installed"] };
-  env.$("manage-extensions").click();
-  await tick(); await tick();
-  assert.equal(jobPolls, 3);
+  await new Promise((resolve) => setTimeout(resolve, 1150));
+  assert.equal(jobPolls, 2);
+  assert.equal(env.$("extensions-dialog").open, false);
   assert.equal(env.$("start-button").disabled, false);
   assert.equal(env.$("setup-action-install").disabled, false);
   assert.equal(env.$("setup-execute-button").disabled, false);
+});
+
+test("createPoller catches rejected polls cleanly and discards rejections after stop", async (t) => {
+  const env = await setup(t);
+  const { createPoller } = await env.use("poller.js");
+
+  // Unhandled rejection safety when no onError is provided.
+  let calls = 0;
+  const silentPoller = createPoller({
+    intervalMs: 20,
+    poll: async () => {
+      calls += 1;
+      throw new Error("boom");
+    },
+    onValue: () => true,
+  });
+  await silentPoller.startNow();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(calls, 1);
+
+  // Stopping cancels an in-flight rejection so onError is never invoked.
+  let rejectInFlight;
+  let errorsSeen = 0;
+  const guardedPoller = createPoller({
+    intervalMs: 20,
+    poll: () => new Promise((_, reject) => { rejectInFlight = reject; }),
+    onValue: () => true,
+    onError: () => { errorsSeen += 1; return false; },
+  });
+  const pending = guardedPoller.startNow();
+  guardedPoller.stop();
+  rejectInFlight(new Error("late failure"));
+  await pending;
+  assert.equal(errorsSeen, 0);
 });
 
 test("models folder picker shows GGUF files for reference, falls back from dead paths, and resolves typed paths", async (t) => {

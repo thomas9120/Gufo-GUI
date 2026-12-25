@@ -26,8 +26,7 @@ export function createProviderOptions({ element, initialExtensions, initialValue
         const raw = input.value.trim();
         if (raw === "") continue;
         const parsed = input.valueAsNumber;
-        if (Number.isFinite(parsed)) result[flag] = kind === "integer" && Number.isInteger(parsed) ? parsed : parsed;
-        else result[flag] = raw;
+        result[flag] = Number.isFinite(parsed) ? parsed : raw;
       } else {
         const raw = input.value.trim();
         if (raw !== "") result[flag] = raw;

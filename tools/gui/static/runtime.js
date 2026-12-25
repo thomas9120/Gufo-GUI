@@ -41,13 +41,14 @@ export function createRuntime(onChange, adapters = null) {
     onChange(state);
   }
 
-  const poller = createPoller(async (isCurrent) => {
-    try {
-      const state = await api("status");
-      if (!isCurrent()) return false;
+  const poller = createPoller({
+    intervalMs: 1000,
+    poll: () => api("status"),
+    onValue(state) {
       renderStatus(state);
-    } catch (error) {
-      if (!isCurrent()) return false;
+      return true;
+    },
+    onError(error) {
       text($("status"), "Disconnected");
       runtime = { ...runtime, state: "disconnected", metrics: null, props: null };
       renderMetrics(runtime);
@@ -55,9 +56,9 @@ export function createRuntime(onChange, adapters = null) {
       adapters?.onStatus(runtime);
       $("status").className = "status failed";
       text($("runtime-note"), "Cannot reach the launcher. {detail}", { detail: error.message });
-    }
-    return true;
-  }, 1000);
+      return true;
+    },
+  });
 
   return {
     get state() { return runtime; },

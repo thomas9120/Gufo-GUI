@@ -21,30 +21,33 @@ export function createSetupView({
   let checkingGuiUpdate = false;
   let guiCheck = null;
 
-  const jobPoller = createPoller(async (isCurrent) => {
-    try {
-      const snapshot = await api(`setup/job?after=${cursor}`);
-      if (!isCurrent()) return false;
+  const jobPoller = createPoller({
+    intervalMs: 600,
+    poll: () => api(`setup/job?after=${cursor}`),
+    onValue(snapshot) {
       renderJob(snapshot, { append: true, fromPoller: true });
       return ["planning", "running"].includes(jobState.state);
-    } catch (error) {
-      if (!isCurrent() || jobState.state === "restarting") return false;
-      showNotice(error.message, false);
+    },
+    onError(error) {
+      if (jobState.state !== "restarting") showNotice(error.message, false);
       return false;
-    }
-  }, 600);
+    },
+  });
 
-  const reloadPoller = createPoller(async (isCurrent) => {
-    try {
-      const res = await fetch("/", { cache: "no-store" });
-      if (!isCurrent()) return false;
+  const reloadPoller = createPoller({
+    intervalMs: 1000,
+    poll: () => fetch("/", { cache: "no-store" }),
+    onValue(res) {
       if (res.ok) {
         window.location.reload();
         return false;
       }
-    } catch { /* Server is still restarting. */ }
-    return true;
-  }, 1000);
+      return true;
+    },
+    onError() {
+      return true;
+    },
+  });
 
   function running() {
     return ACTIVE_STATES.has(jobState.state);
