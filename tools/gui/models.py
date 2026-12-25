@@ -84,6 +84,26 @@ MODEL_FAMILIES = {
         "thinking_off_label": "Lowest effort",
         "thinking_hint": "Auto uses high effort. Inkling may still emit a short thought at the lowest effort. Clients can override the level per request.",
     },
+    "muse_glimmer_1_5": {
+        "label": "Muse Glimmer 1.5",
+        "provider": "muse-glimmer",
+        "speculative": ("off", "dflash2"),
+        "reasoning_effort": REASONING_LEVELS,
+        "defaults": {"think": "auto", "reasoning_effort": "auto",
+                     "served_model_name": "muse-glimmer-1.5", "temperature": 1.0,
+                     "top_p": 0.95, "top_k": 64, "min_p": 0.0},
+        "weight_formats": ("gguf", "safetensors"),
+        "safetensors_draft_modes": ("dflash2",),
+        "hint": ("Requires the muse_glimmer extension. Select Meta's Muse-Glimmer-1.5-30B-INT4 "
+                 "checkpoint folder or an Unsloth GGUF (such as UD-Q4_K_XL or UD-IQ4_XS). "
+                 "For DFlash2, select Meta's Muse-Glimmer-1.5-30B-INT4-assistant folder or "
+                 "Unsloth's DFlash2 GGUF."),
+        "projector_hint": ("Leave blank for Meta's INT4 checkpoint folder (vision weights are included). "
+                           "For GGUF models, select the matching mmproj GGUF to accept images."),
+        "thinking_hint": ("Auto uses xhigh effort. Gufo maps the levels to Muse Glimmer's low, medium, "
+                          "high and xhigh. With Thinking Off, it answers directly unless tools are offered. "
+                          "Clients can override the level per request."),
+    },
     "nemochonk_nano": {
         "label": "NemoChonk Nano 95B-A7B",
         "provider": "nemochonk-nano",
