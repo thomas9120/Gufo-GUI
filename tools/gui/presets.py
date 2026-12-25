@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 import uuid
 
-from settings import validate_settings
+from tools.gui.settings import validate_settings
 
 
 LAUNCHER_FIELDS = ("executable", "models_dir", "host", "port")

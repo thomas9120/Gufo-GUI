@@ -11,8 +11,8 @@ import time
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/gui"))
-from launcher_process import ProcessManager, add_live_rates, parse_metrics
+ROOT = Path(__file__).resolve().parents[2]
+from tools.gui.launcher_process import ProcessManager, add_live_rates, parse_metrics
 
 # Windows venv python.exe is a redirector that spawns the real interpreter.
 # Exercise the same single-process ownership as gufo.exe, without that wrapper.
@@ -312,7 +312,7 @@ class ProcessTest(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "nt", "Windows Job Object lifetime")
     def test_failed_job_assignment_does_not_leave_a_child_running(self):
-        from windows_job import WindowsJob
+        from tools.shared.windows_job import WindowsJob
         children = []
 
         def fail_assignment(job, child):
@@ -331,7 +331,7 @@ class ProcessTest(unittest.TestCase):
     def test_owned_tree_exits_on_stop_and_abrupt_launcher_exit(self):
         import ctypes
         from ctypes import wintypes
-        from windows_job import kernel32
+        from tools.shared.windows_job import kernel32
 
         kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
         kernel32.OpenProcess.restype = wintypes.HANDLE
@@ -366,14 +366,14 @@ class ProcessTest(unittest.TestCase):
                     try:
                         if abrupt:
                             helper_code = (
-                                f"import pathlib, sys, time; sys.path.insert(0, {str(Path(__file__).resolve().parents[2] / 'tools/gui')!r})\n"
-                                "from launcher_process import ProcessManager\n"
+                                "import pathlib, time\n"
+                                "from tools.gui.launcher_process import ProcessManager\n"
                                 "manager = ProcessManager()\n"
                                 f"manager.start({[PYTHON, '-c', child_code]!r}, {unused_port()}, 'fixture')\n"
                                 f"pathlib.Path({str(gate)!r}).touch()\n"
                                 "time.sleep(60)\n"
                             )
-                            helper = subprocess.Popen([PYTHON, "-c", helper_code],
+                            helper = subprocess.Popen([PYTHON, "-c", helper_code], cwd=ROOT,
                                                       creationflags=subprocess.CREATE_NO_WINDOW)
                         else:
                             self.manager.start([PYTHON, "-c", child_code], unused_port(), "fixture")
@@ -400,6 +400,40 @@ class ProcessTest(unittest.TestCase):
                         if helper is not None and helper.poll() is None:
                             helper.kill()
                             helper.wait(timeout=5)
+
+    def test_process_tree_gated_spawn_terminates_descendants_and_closes_idempotently(self):
+        from tools.shared.process_tree import ProcessTree
+
+        with tempfile.TemporaryDirectory() as directory:
+            marker = Path(directory) / "survived"
+            grandchild_script = f"import pathlib, time; time.sleep(1.0); pathlib.Path({str(marker)!r}).write_text('x')"
+            child_script = (
+                "import subprocess, sys, time\n"
+                f"subprocess.Popen([sys.executable, '-c', {grandchild_script!r}])\n"
+                "print('spawned', flush=True)\n"
+                "time.sleep(30)\n"
+            )
+            tree = ProcessTree.spawn(
+                [PYTHON, "-u", "-c", child_script],
+                cwd=directory,
+                no_window=True,
+                new_session=True,
+                use_gate=True,
+            )
+            try:
+                self.assertEqual(tree.process.stdout.readline().strip(), "spawned")
+                tree.terminate(grace_seconds=0, kill_timeout=5.0)
+                self.assertIsNotNone(tree.process.poll())
+                tree.close()
+                tree.close()  # Idempotent close
+                self.assertIsNone(tree.job)
+                time.sleep(1.3)
+                self.assertFalse(marker.exists(), "Descendant survived ProcessTree.terminate()")
+            finally:
+                if tree.process.poll() is None:
+                    tree.terminate(grace_seconds=0, kill_timeout=5.0)
+                tree.process.stdout.close()
+                tree.close()
 
 
 if __name__ == "__main__":

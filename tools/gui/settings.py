@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 import struct
 
-from models import MODEL_FAMILIES, REASONING_LEVELS, SPECULATIVE_MODES, validate_model_settings
+from tools.gui.models import MODEL_FAMILIES, REASONING_LEVELS, SPECULATIVE_MODES, validate_model_settings
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -136,9 +136,11 @@ def html_bounds(name):
         return {"min": low, "max": str(spec.max), "step": "any"}
     raise KeyError(f"{name} is not a numeric field")
 
-# Fields older launchers saved; validate_settings migrates or ignores them.
-LEGACY_FIELDS = {"mtp", "mtp_policy", "mtp_draft_vocab", "prompt_lookup",
-                 "debug_tool_calls", "draft_tokens"}
+# Options from older launchers ignored without rewriting saved settings on load.
+RETIRED_FIELDS = frozenset({
+    "mtp_policy", "mtp_draft_vocab", "prompt_lookup", "debug_tool_calls", "draft_tokens",
+})
+LEGACY_FIELDS = RETIRED_FIELDS | {"mtp"}
 
 
 def settings_path():
@@ -241,14 +243,12 @@ def validate_provider_options(raw):
     return normalized
 
 
-def validate_settings(values):
+def migrate_legacy(values):
+    """Reject unknown keys and migrate or strip legacy launcher fields without mutating input."""
     if not isinstance(values, dict) or set(values) - DEFAULTS.keys() - LEGACY_FIELDS:
         raise ValueError("Settings must contain only the supported launcher fields.")
-    # Options from the Windows-fork launcher that this engine does not expose
-    # are ignored without rewriting saved settings on load.
-    retired = {"mtp_policy", "mtp_draft_vocab", "prompt_lookup", "debug_tool_calls", "draft_tokens"}
-    if retired & values.keys():
-        values = {key: value for key, value in values.items() if key not in retired}
+    if RETIRED_FIELDS & values.keys():
+        values = {key: value for key, value in values.items() if key not in RETIRED_FIELDS}
     # Migrate the original MTP checkbox without rewriting saved settings on load.
     if "mtp" in values:
         values = dict(values)
@@ -258,34 +258,44 @@ def validate_settings(values):
         values.setdefault("speculative", "mtp" if mtp else "off")
     if type(values.get("preserve_thinking")) is bool:
         values = values | {"preserve_thinking": "on" if values["preserve_thinking"] else "off"}
+    return values
+
+
+def coerce_fields(values):
+    """Apply defaults and per-field type, range, enum, and path checks from FIELDS."""
     result = DEFAULTS | values
-    result["provider_options"] = validate_provider_options(result["provider_options"])
-    result["lora_adapters"] = validate_lora_adapters(result["lora_adapters"])
-    for key, default in DEFAULTS.items():
-        if key in ("provider_options", "lora_adapters"):
-            continue
+    for key, spec in FIELDS.items():
         value = result[key]
-        if isinstance(default, str):
+        if spec.kind == "provider_options":
+            result[key] = validate_provider_options(value)
+        elif spec.kind == "adapters":
+            result[key] = validate_lora_adapters(value)
+        elif spec.kind in ("str", "path", "enum"):
             if not isinstance(value, str) or any(ord(c) < 32 for c in value):
                 raise ValueError(f"{key}: enter a single line of text.")
-            result[key] = value = value.strip()
-        elif isinstance(default, bool) and type(value) is not bool:
-            raise ValueError(f"{key}: expected a checkbox value.")
-        if key in INTEGER_LIMITS:
-            low, high = INTEGER_LIMITS[key]
-            if type(value) is not int or not low <= value <= high:
-                raise ValueError(f"{key}: enter a whole number from {low} to {high}.")
-        if key in FLOAT_LIMITS:
-            low, high = FLOAT_LIMITS[key]
-            if type(value) not in (int, float) or not math.isfinite(value) or not low <= value <= high:
-                raise ValueError(f"{key}: enter a number from {low} to {high}.")
-        if key in ENUMS and value not in ENUMS[key]:
-            raise ValueError(f"{key}: choose one of {', '.join(ENUMS[key])}.")
-        if key in PATH_FIELDS and value:
-            path = Path(value).expanduser()
-            if not path.is_absolute():
-                raise ValueError(f"{key}: use a full filesystem path.")
-            result[key] = str(path)
+            value = value.strip()
+            if spec.kind == "enum" and value not in spec.choices:
+                raise ValueError(f"{key}: choose one of {', '.join(spec.choices)}.")
+            if spec.kind == "path" and value:
+                path = Path(value).expanduser()
+                if not path.is_absolute():
+                    raise ValueError(f"{key}: use a full filesystem path.")
+                value = str(path)
+            result[key] = value
+        elif spec.kind == "bool":
+            if type(value) is not bool:
+                raise ValueError(f"{key}: expected a checkbox value.")
+        elif spec.kind == "int":
+            if type(value) is not int or not spec.min <= value <= spec.max:
+                raise ValueError(f"{key}: enter a whole number from {spec.min} to {spec.max}.")
+        elif spec.kind == "float":
+            if type(value) not in (int, float) or not math.isfinite(value) or not spec.min <= value <= spec.max:
+                raise ValueError(f"{key}: enter a number from {spec.min} to {spec.max}.")
+    return result
+
+
+def check_cross_field(result):
+    """Enforce semantic and cross-field constraints after per-field coercion."""
     try:
         ipaddress.IPv4Address(result["host"])
     except ipaddress.AddressValueError as exc:
@@ -296,9 +306,16 @@ def validate_settings(values):
         raise ValueError("repeat_penalty: must be greater than zero; 1 disables it.")
     if result["top_p"] == 0:
         raise ValueError("top_p: must be greater than zero; 1 disables it.")
+    for key, spec in FIELDS.items():
+        if spec.exclusive_min and result[key] <= spec.min:
+            raise ValueError(f"{key}: must be greater than {spec.min}.")
     if not result["served_model_name"]:
         raise ValueError("served_model_name: enter the model name your API client will use.")
     if result["cache_disk"] and not result["cache_disk_dir"]:
         raise ValueError("cache_disk_dir: choose a folder when disk caching is enabled.")
     validate_model_settings(result)
     return result
+
+
+def validate_settings(values):
+    return check_cross_field(coerce_fields(migrate_legacy(values)))

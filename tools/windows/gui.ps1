@@ -55,7 +55,8 @@ function Resolve-BootstrapPython {
 
 if ($UpdateGui) {
   $Python = Resolve-BootstrapPython -AllowInstall
-  $updateArgs = @((Join-Path $root "tools\installer\main.py"), "--action", "update-gui")
+  $env:PYTHONPATH = if ($env:PYTHONPATH) { "$root;$env:PYTHONPATH" } else { $root }
+  $updateArgs = @("-m", "tools.installer.main", "--action", "update-gui")
   if ($Yes) { $updateArgs += "--yes" }
   & $Python @updateArgs
   exit $LASTEXITCODE
@@ -96,7 +97,8 @@ Ensure-GuiDependencies
 if ($PrepareOnly) { exit 0 }
 
 $env:GUFO_LAUNCHER_MANAGED = "1"
-$arguments = @((Join-Path $root "tools\gui\server.py"), "--port", "$Port")
+$env:PYTHONPATH = if ($env:PYTHONPATH) { "$root;$env:PYTHONPATH" } else { $root }
+$arguments = @("-m", "tools.gui.server", "--port", "$Port")
 if ($Config) { $arguments += @("--config", $Config) }
 if ($NoBrowser) { $arguments += "--no-browser" }
 if ($OpenSetup -and -not $NoBrowser) { $arguments += "--open-setup" }

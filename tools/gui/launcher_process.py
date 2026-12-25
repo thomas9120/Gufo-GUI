@@ -4,7 +4,6 @@ from collections import deque
 from http.client import HTTPException
 import json
 import math
-import os
 from pathlib import Path
 import socket
 import subprocess
@@ -13,11 +12,9 @@ import time
 import urllib.error
 import urllib.request
 
-from engine_props import fetch_props
-from settings import validate_adapter_scale
-
-if os.name == "nt":
-    from windows_job import WindowsJob
+from tools.gui.engine_props import fetch_props
+from tools.gui.settings import validate_adapter_scale
+from tools.shared.process_tree import ProcessTree
 
 
 ADAPTER_REQUEST_TIMEOUT = 2.0
@@ -186,7 +183,7 @@ class ProcessManager:
         self.lock = threading.RLock()
         self.lifecycle_lock = threading.Lock()
         self.process = None
-        self.job = None
+        self.tree = None
         self.state = "stopped"
         self.error = ""
         self.exit_code = None
@@ -197,6 +194,10 @@ class ProcessManager:
         self.started_at = None
         self.metrics = None
         self.props = None
+
+    @property
+    def job(self):
+        return self.tree.job if self.tree is not None else None
 
     def snapshot(self):
         with self.lock:
@@ -239,41 +240,23 @@ class ProcessManager:
             self.exit_code = None
             self.started_at = time.monotonic()
             self.process = None  # Retire any observer from an earlier exited child.
-            if self.job is not None:
-                self.job.close()
-                self.job = None
-            child = None
+            if self.tree is not None:
+                self.tree.close()
+                self.tree = None
             try:
-                if os.name == "nt":
-                    self.job = WindowsJob()
-                child = subprocess.Popen(
-                    command, cwd=Path(command[0]).parent, shell=False,
-                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                    text=True, encoding="utf-8", errors="replace",
-                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+                tree = ProcessTree.spawn(
+                    command, cwd=Path(command[0]).parent,
+                    no_window=True, new_session=False, use_gate=False,
                 )
-                if self.job is not None:
-                    try:
-                        self.job.assign(child)
-                    except OSError:
-                        # An already-exited child needs no lifetime protection.
-                        if child.poll() is None:
-                            raise
             except OSError as exc:
-                if child is not None:
-                    child.kill()
-                    child.wait()
-                    child.stdout.close()
-                if self.job is not None:
-                    self.job.close()
-                    self.job = None
                 self.state = "failed"
                 self.error = f"Could not launch Gufo: {exc}"
                 raise ValueError(self.error) from exc
-            self.process = child
+            self.tree = tree
+            self.process = tree.process
             self.state = "loading"
-            threading.Thread(target=self._read_output, args=(child,), daemon=True).start()
-            threading.Thread(target=self._watch, args=(child, connect_host, port, model_name), daemon=True).start()
+            threading.Thread(target=self._read_output, args=(tree.process,), daemon=True).start()
+            threading.Thread(target=self._watch, args=(tree.process, connect_host, port, model_name), daemon=True).start()
         return self.snapshot()
 
     def _adapter_target(self, expected_pid):
@@ -366,9 +349,9 @@ class ProcessManager:
             time.sleep(0.25)
         with self.lifecycle_lock, self.lock:
             if self.process is child:
-                if self.job is not None:
-                    self.job.close()
-                    self.job = None
+                if self.tree is not None:
+                    self.tree.close()
+                    self.tree = None
                 self.exit_code = child.returncode
                 if self.state == "stopping":
                     self.state = "stopped"
@@ -381,26 +364,19 @@ class ProcessManager:
         # while waiting for a child to exit.
         with self.lifecycle_lock:
             with self.lock:
+                tree = self.tree
                 child = self.process
                 self.state = "stopping"
             error = ""
             try:
-                if self.job is not None:
-                    self.job.terminate()
-                elif child is not None and child.poll() is None:
-                    child.terminate()
-                if child is not None:
-                    try:
-                        child.wait(timeout=8)
-                    except subprocess.TimeoutExpired:
-                        child.kill()
-                        child.wait(timeout=5)
-                if self.job is not None:
-                    self.job.close()
-                    self.job = None
+                if tree is not None:
+                    tree.terminate(grace_seconds=8.0, kill_timeout=5.0)
+                    tree.close()
             except (OSError, subprocess.TimeoutExpired) as exc:
                 error = f"Gufo could not be stopped; try Stop again. {exc}"
             with self.lock:
+                if self.tree is tree and not error:
+                    self.tree = None
                 self.state = "failed" if error else "stopped"
                 self.error = error
                 self.exit_code = child.poll() if child is not None else None

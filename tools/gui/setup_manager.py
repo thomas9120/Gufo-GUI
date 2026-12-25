@@ -7,17 +7,11 @@ from pathlib import Path
 import platform
 import re
 import subprocess
-import sys
 import threading
 import time
 
-from settings import ROOT, default_executable
-
-_INSTALLER_DIR = str(ROOT / "tools" / "installer")
-if _INSTALLER_DIR not in sys.path:
-    sys.path.append(_INSTALLER_DIR)
-
-import core as installer_core  # noqa: E402
+from tools.gui.settings import ROOT, default_executable
+from tools.installer import core as installer_core
 
 
 RESTART_EXIT_CODE = 42

@@ -8,11 +8,11 @@ import os
 from pathlib import Path
 import re
 import shutil
-import signal
 import subprocess
-import sys
 import tempfile
 import threading
+
+from tools.shared.process_tree import ProcessTree
 
 ROOT = Path(__file__).resolve().parents[2]
 REPOSITORY = "https://github.com/gufo-org/gufo.git"
@@ -173,8 +173,7 @@ class Runner:
     def __init__(self, *, extra_env=None, no_window=False):
         self.cancelled = threading.Event()
         self._mutex = threading.Lock()
-        self._process = None
-        self._job = None
+        self._tree = None
         self._extra_env = dict(extra_env) if extra_env else None
         self._no_window = bool(no_window)
 
@@ -184,16 +183,9 @@ class Runner:
 
     def _stop_tree(self):
         with self._mutex:
-            if self._job is not None:
-                self._job.terminate()
-            elif self._process is not None:
-                if os.name == "nt":
-                    self._process.kill()
-                else:
-                    try:
-                        os.killpg(self._process.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
+            tree = self._tree
+        if tree is not None:
+            tree.signal_stop(force=True)
 
     def run(self, command, cwd, on_line=lambda line: None, log=None):
         environment = os.environ | {"GUFO_INSTALLER_EVENTS": "1", "PYTHONUTF8": "1", "GIT_TERMINAL_PROMPT": "0"}
@@ -201,40 +193,21 @@ class Runner:
             environment |= self._extra_env
         # PowerShell's inherited module path can belong to a different PS edition.
         environment = {k: v for k, v in environment.items() if k.lower() != "psmodulepath"}
-        job = None
+        tree = None
         stream = None
         try:
             if log:
                 log.parent.mkdir(parents=True, exist_ok=True)
                 stream = log.open("a", encoding="utf-8")
-            if os.name == "nt":
-                sys.path.insert(0, str(ROOT / "tools/gui"))
-                from windows_job import WindowsJob
-                job = WindowsJob()
-                launch = [sys.executable, "-u", str(ROOT / "tools/installer/process_gate.py"), json.dumps(command)]
-            else:
-                launch = command
             with self._mutex:
                 if self.cancelled.is_set():
                     return 2
-                popen_kwargs = {}
-                if self._no_window and os.name == "nt":
-                    popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
-                process = subprocess.Popen(launch, cwd=cwd, env=environment,
-                                           stdin=subprocess.PIPE if job else subprocess.DEVNULL,
-                                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                           encoding="utf-8", errors="replace", bufsize=1,
-                                           start_new_session=os.name != "nt", **popen_kwargs)
-                self._process, self._job = process, job
-                if job:
-                    try:
-                        job.assign(process)
-                        process.stdin.write("start\n")
-                        process.stdin.close()
-                    except BaseException:
-                        process.kill()
-                        process.wait()
-                        raise
+                tree = ProcessTree.spawn(
+                    command, cwd=cwd, env=environment,
+                    no_window=self._no_window, new_session=True, use_gate=True, bufsize=1,
+                )
+                self._tree = tree
+            process = tree.process
             try:
                 for line in process.stdout:
                     line = line.rstrip("\r\n")
@@ -250,9 +223,9 @@ class Runner:
                 process.stdout.close()
         finally:
             with self._mutex:
-                self._process = self._job = None
-                if job:
-                    job.close()
+                self._tree = None
+            if tree is not None:
+                tree.close()
             if stream:
                 stream.close()
 

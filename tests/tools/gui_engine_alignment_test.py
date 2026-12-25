@@ -1,15 +1,13 @@
 """Current engine options and migration of older presets."""
 import json
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/gui"))
-from command import build_command
-from models import MODEL_FAMILIES
-from presets import load_document, new_document, resolved_settings, save_document
-from settings import validate_settings
+from tools.gui.command import build_command
+from tools.gui.models import MODEL_FAMILIES
+from tools.gui.presets import load_document, new_document, resolved_settings, save_document
+from tools.gui.settings import validate_settings
 
 
 class EngineAlignmentTest(unittest.TestCase):

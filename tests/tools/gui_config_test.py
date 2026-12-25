@@ -2,16 +2,14 @@
 
 import json
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/gui"))
-from command import build_command
-from files import browse_directory, check_gguf
-from presets import load_document, new_document, resolved_settings, save_document
-from settings import DEFAULTS, validate_settings
+from tools.gui.command import build_command
+from tools.gui.files import browse_directory, check_gguf
+from tools.gui.presets import load_document, new_document, resolved_settings, save_document
+from tools.gui.settings import DEFAULTS, validate_settings
 
 
 class ConfigTest(unittest.TestCase):
@@ -32,7 +30,7 @@ class ConfigTest(unittest.TestCase):
             save_document(path, new_document(settings))
             self.assertEqual(resolved_settings(load_document(path)), settings)
             before = path.read_bytes()
-            with patch("presets.os.replace", side_effect=OSError("disk error")):
+            with patch("tools.gui.presets.os.replace", side_effect=OSError("disk error")):
                 with self.assertRaises(OSError):
                     save_document(path, new_document(settings | {"context": 8192}))
             self.assertEqual(path.read_bytes(), before)

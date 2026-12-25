@@ -3,7 +3,6 @@
 import json
 from pathlib import Path
 import re
-import sys
 import tempfile
 import threading
 import unittest
@@ -11,11 +10,10 @@ from unittest.mock import Mock, patch
 import urllib.error
 import urllib.request
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/gui"))
-from settings import DEFAULTS
-from launcher_process import ProcessManager
-from presets import load_document
-from server import create_app, create_http_server
+from tools.gui.settings import DEFAULTS
+from tools.gui.launcher_process import ProcessManager
+from tools.gui.presets import load_document
+from tools.gui.server import create_app, create_http_server
 
 
 class ServerTest(unittest.TestCase):
@@ -195,7 +193,7 @@ class ServerTest(unittest.TestCase):
     def test_failed_save_does_not_replace_memory_and_stale_tabs_cannot_save(self):
         self.save(DEFAULTS)
         before = self.client.get("/api/settings", headers=self.headers).json["document"]
-        with patch("presets.os.replace", side_effect=OSError("disk full")):
+        with patch("tools.gui.presets.os.replace", side_effect=OSError("disk full")):
             self.assertEqual(self.save(DEFAULTS | {"context": 8192}).status_code, 400)
         self.assertEqual(self.client.get("/api/settings", headers=self.headers).json["document"], before)
         stale = self.client.post("/api/presets", json={"action": "delete", "id": "default", "revision": 0},

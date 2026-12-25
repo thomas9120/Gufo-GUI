@@ -12,11 +12,10 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools/installer"))
-from core import (BRANCH, GUI_REPOSITORY, REPOSITORY, Installer, Options, Runner,
-                  describe_plan, github_repo_slug, is_official_repository, load_options,
-                  operation_lock, parse_event, save_options, validate_branch, validate_repository)
-from main import main
+from tools.installer.core import (BRANCH, GUI_REPOSITORY, REPOSITORY, Installer, Options, Runner,
+                                  describe_plan, github_repo_slug, is_official_repository, load_options,
+                                  operation_lock, parse_event, save_options, validate_branch, validate_repository)
+from tools.installer.main import main
 
 
 class InstallerTest(unittest.TestCase):
@@ -152,8 +151,8 @@ class InstallerTest(unittest.TestCase):
             captured.append((options.effective_repo, options.effective_branch))
             return dict(schema=1, repository=options.effective_repo, branch=options.effective_branch, gufoPath="fork", jobs=4)
 
-        with patch("main.load_options", return_value=Options(gufo_repo=fork_a, gufo_branch="dev")), \
-             patch("main.Installer.plan", fake_plan), patch("main.Installer.execute") as execute:
+        with patch("tools.installer.main.load_options", return_value=Options(gufo_repo=fork_a, gufo_branch="dev")), \
+             patch("tools.installer.main.Installer.plan", fake_plan), patch("tools.installer.main.Installer.execute") as execute:
             with patch.object(sys, "argv", ["main.py", "--plain", "--action", "install", "--check-only",
                                             "--gufo-repo", f" {same_fork} "]):
                 self.assertEqual(main(), 0)
@@ -207,18 +206,18 @@ class InstallerTest(unittest.TestCase):
     def test_lock_rejects_second_process_and_releases(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            script = "import sys; from pathlib import Path; sys.path.insert(0,sys.argv[1]); from core import operation_lock\nwith operation_lock(Path(sys.argv[2])): print('acquired')"
-            command = [sys.executable, "-c", script, str(ROOT / "tools/installer"), directory]
+            script = "import sys; from pathlib import Path; from tools.installer.core import operation_lock\nwith operation_lock(Path(sys.argv[1])): print('acquired')"
+            command = [sys.executable, "-c", script, directory]
             with operation_lock(root):
-                result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+                result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=5)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("Another Gufo installer", result.stderr)
-            self.assertEqual(subprocess.run(command, capture_output=True, timeout=5).returncode, 0)
+            self.assertEqual(subprocess.run(command, cwd=ROOT, capture_output=True, timeout=5).returncode, 0)
 
     def test_plain_check_only_never_executes(self):
         plan = dict(schema=1, repository=REPOSITORY, gufoPath="official", jobs=4)
         with patch.object(sys, "argv", ["main.py", "--plain", "--action", "install", "--check-only"]), \
-             patch("main.Installer.plan", return_value=plan), patch("main.Installer.execute") as execute:
+             patch("tools.installer.main.Installer.plan", return_value=plan), patch("tools.installer.main.Installer.execute") as execute:
             self.assertEqual(main(), 0)
             execute.assert_not_called()
 
@@ -290,7 +289,7 @@ class InstallerTest(unittest.TestCase):
                 (root / "build").mkdir()
                 (root / "build" / state_name).write_text(json.dumps({"Git": str(fake_git)}), encoding="utf-8")
                 installer = Installer(root, windows=windows)
-                with patch("core.shutil.which", return_value=None):
+                with patch("tools.installer.core.shutil.which", return_value=None):
                     self.assertEqual(installer.git_executable(), str(fake_git))
 
     def test_cli_update_gui_check_only_uses_remote_check(self):
@@ -301,8 +300,8 @@ class InstallerTest(unittest.TestCase):
             "up_to_date": False, "ahead": False, "repository": GUI_REPOSITORY, "branch": "main",
         }
         with patch.object(sys, "argv", ["main.py", "--action", "update-gui", "--check-only"]), \
-             patch("main.Installer.check_gui_update", return_value=check_payload), \
-             patch("main.Installer.update_gui") as update_gui:
+             patch("tools.installer.main.Installer.check_gui_update", return_value=check_payload), \
+             patch("tools.installer.main.Installer.update_gui") as update_gui:
             self.assertEqual(main(), 0)
             update_gui.assert_not_called()
 

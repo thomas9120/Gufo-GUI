@@ -584,6 +584,8 @@ Assert ((Get-Content -LiteralPath (Join-Path $build 'libomp140.x86_64.dll')) -eq
         (checkout / "tools/windows").mkdir(parents=True)
         (checkout / "tools/installer").mkdir(parents=True)
         (checkout / "tools/gui").mkdir(parents=True)
+        for pkg in ("tools", "tools/installer", "tools/gui"):
+            (checkout / pkg / "__init__.py").write_text("", encoding="utf-8")
         shutil.copy2(ROOT / "tools/windows/gui.ps1", checkout / "tools/windows/gui.ps1")
 
         # 1. -UpdateGui invokes stdlib tools/installer/main.py without touching build/gui-env.

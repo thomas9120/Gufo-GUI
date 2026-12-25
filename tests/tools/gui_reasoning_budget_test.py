@@ -1,14 +1,12 @@
 """Thinking budgets survive preset switches and reach the native server."""
 import json
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/gui"))
-from command import build_command
-from presets import change_preset, load_document, new_document, resolved_settings, save_document
-from settings import DEFAULTS, validate_settings
+from tools.gui.command import build_command
+from tools.gui.presets import change_preset, load_document, new_document, resolved_settings, save_document
+from tools.gui.settings import DEFAULTS, validate_settings
 
 
 class ReasoningBudgetTest(unittest.TestCase):

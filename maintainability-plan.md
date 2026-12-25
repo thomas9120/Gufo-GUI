@@ -144,15 +144,15 @@ shellcheck -x -P tools/linux -S warning launch-gui.sh tools/linux/*.sh
 - Update docs if invocation changes (`docs/cli.md`, `tools/gui/README.md`, `tools/installer/README.md`)
 
 **Checklist:**
-- [ ] Create `__init__.py` files for `tools`, `tools/shared`, `tools/gui`, and `tools/installer`.
-- [ ] Move `windows_job.py` (and `process_gate.py`) into `tools/shared/` (stdlib-only; zero third-party imports).
-- [ ] Convert all internal imports in `tools/gui/*.py` to package imports (`from tools.gui.settings import ...`, `from tools.installer import core as installer_core`, `from tools.shared.windows_job import WindowsJob`) and remove the `sys.path.append(_INSTALLER_DIR)` block in `tools/gui/setup_manager.py:16-20`.
-- [ ] Convert `tools/installer/core.py` and `tools/installer/main.py` to package imports (`from tools.shared.windows_job import WindowsJob`, `from tools.installer.core import ...`) and remove the runtime `sys.path.insert(0, str(ROOT / "tools/gui"))` at `core.py:211-212`.
-- [ ] Keep direct-script invocations working:
+- [x] Create `__init__.py` files for `tools`, `tools/shared`, `tools/gui`, and `tools/installer`.
+- [x] Move `windows_job.py` (and `process_gate.py`) into `tools/shared/` (stdlib-only; zero third-party imports).
+- [x] Convert all internal imports in `tools/gui/*.py` to package imports (`from tools.gui.settings import ...`, `from tools.installer import core as installer_core`, `from tools.shared.windows_job import WindowsJob`) and remove the `sys.path.append(_INSTALLER_DIR)` block in `tools/gui/setup_manager.py:16-20`.
+- [x] Convert `tools/installer/core.py` and `tools/installer/main.py` to package imports (`from tools.shared.windows_job import WindowsJob`, `from tools.installer.core import ...`) and remove the runtime `sys.path.insert(0, str(ROOT / "tools/gui"))` at `core.py:211-212`.
+- [x] Keep direct-script invocations working:
   - Switch `tools/windows/gui.ps1` and `tools/linux/gui.sh` to invoke `python -m tools.gui.server` and `python -m tools.installer.main` (with `cwd` or `PYTHONPATH` at repo root).
   - Add a tiny `if __package__ in (None, ""):` repo-root bootstrap **only** in the `if __name__ == "__main__"` entry points (`tools/gui/server.py` and `tools/installer/main.py`) so documented `python tools/gui/server.py` and `python tools/installer/main.py` commands never break for users.
-- [ ] Remove `sys.path.insert` from all 12 Python test files (running `python -m unittest discover -s tests/tools ...` from repo root puts repo root on `sys.path` automatically) and update `tests/tools/gui_dom_helpers.mjs` to import `tools.gui.server` / `tools.gui.launcher_process`.
-- [ ] Add a contract test in `gui_contracts_test.py` verifying no file under `tools/installer/` or `tools/shared/` imports `tools.gui` or third-party packages (AST check).
+- [x] Remove `sys.path.insert` from all 12 Python test files (running `python -m unittest discover -s tests/tools ...` from repo root puts repo root on `sys.path` automatically) and update `tests/tools/gui_dom_helpers.mjs` to import `tools.gui.server` / `tools.gui.launcher_process`.
+- [x] Add a contract test in `gui_contracts_test.py` verifying no file under `tools/installer/` or `tools/shared/` imports `tools.gui` or third-party packages (AST check).
 
 **Verify:**
 - Run all 4 test suites (Python GUI, Node DOM, installer, platform launchers), plus test direct invocation (`python tools/installer/main.py --help` and `python tools/gui/server.py --help`).
@@ -171,14 +171,14 @@ shellcheck -x -P tools/linux -S warning launch-gui.sh tools/linux/*.sh
 - Add unit tests in `tests/tools/gui_process_test.py` and/or `tests/tools/installer_test.py`
 
 **Checklist:**
-- [ ] Implement a focused `ProcessTree` helper in `tools/shared/process_tree.py`:
+- [x] Implement a focused `ProcessTree` helper in `tools/shared/process_tree.py`:
   - `spawn(command, *, cwd, env=None, no_window=True, new_session=False, use_gate=False)` — creates `WindowsJob` on Windows, optionally wraps via `tools/shared/process_gate.py` so child processes cannot escape the job before `assign()`, cleans up handle + process on failure.
   - `terminate(grace_seconds=5.0, kill_timeout=3.0)` — terminates Windows Job (or `killpg`/child `SIGTERM` → wait `grace_seconds` → `SIGKILL` on POSIX; `grace_seconds=0` for immediate kill).
   - `close()` — idempotently closes `WindowsJob` handle and clears references.
   - Expose `.process` (`Popen`) so callers retain their own output draining, log deques, HTTP polling, and lock discipline.
-- [ ] Adopt `ProcessTree` in `Runner` (`tools/installer/core.py`) with `use_gate=True`, `new_session=True`, `grace_seconds=0`.
-- [ ] Adopt `ProcessTree` in `ExtensionJobManager` (`tools/gui/extension_manager.py`) with `use_gate=True` (fixing the current Windows `cmd.exe`/`vcvars64.bat` pre-assign window), `new_session=True`, `grace_seconds=5.0`.
-- [ ] Adopt `ProcessTree` in `ProcessManager` (`tools/gui/launcher_process.py`) keeping its `grace_seconds=8.0` GPU-memory shutdown grace and `lifecycle_lock`/`lock` separation.
+- [x] Adopt `ProcessTree` in `Runner` (`tools/installer/core.py`) with `use_gate=True`, `new_session=True`, `grace_seconds=0`.
+- [x] Adopt `ProcessTree` in `ExtensionJobManager` (`tools/gui/extension_manager.py`) with `use_gate=True` (fixing the current Windows `cmd.exe`/`vcvars64.bat` pre-assign window), `new_session=True`, `grace_seconds=5.0`.
+- [x] Adopt `ProcessTree` in `ProcessManager` (`tools/gui/launcher_process.py`) keeping its `grace_seconds=8.0` GPU-memory shutdown grace and `lifecycle_lock`/`lock` separation.
 
 **Verify:**
 - Run `gui_process_test.py`, `gui_extensions_test.py`, `gui_setup_test.py`, and `installer_test.py` on both Windows and Linux (CI).
@@ -195,14 +195,14 @@ shellcheck -x -P tools/linux -S warning launch-gui.sh tools/linux/*.sh
 - `tests/tools/gui_server_test.py`, `tests/tools/gui_config_test.py`
 
 **Checklist:**
-- [ ] **`tools/gui/settings.py`**:
+- [x] **`tools/gui/settings.py`**:
   - Replace duplicated `LEGACY_FIELDS` / inline `retired` with `RETIRED_FIELDS` and `LEGACY_FIELDS = RETIRED_FIELDS | {"mtp"}`.
   - Split `validate_settings` into:
     1. `migrate_legacy(values)` — strips `RETIRED_FIELDS`, migrates `mtp` bool → `speculative`, migrates `preserve_thinking` bool → `"on"`/`"off"`.
     2. `coerce_fields(values)` — table-driven checks using `FIELDS` (types, bounds, enums, paths, `provider_options`, `lora_adapters`).
     3. `check_cross_field(result)` — IPv4 `host`, `max_tokens != 0`, `repeat_penalty > 0`, `top_p > 0`, non-empty `served_model_name`, `cache_disk` → `cache_disk_dir`, and `validate_model_settings(result)`.
   - Keep `command.py:build_command` calling `validate_settings`.
-- [ ] **`tools/gui/server.py`**:
+- [x] **`tools/gui/server.py`**:
   - Introduce a small `AppState` class holding `document`, `load_error`, `running`, `shutting_down`, `action_lock`, `status_lock`, and managers (replacing `nonlocal` variables in `create_app`).
   - Document the lock acquisition order in a module/class docstring: `action_lock` → `status_lock` → `manager.lifecycle_lock` → `manager.lock`.
   - Add a `json_body(*, allowed=None, required=(), allow_empty=False, error="Invalid request.")` helper and replace the 8 repeated payload checks in `create_app`.

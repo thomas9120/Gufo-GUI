@@ -16,16 +16,15 @@ import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/gui"))
-from command import adapter_argument, build_command
-import extensions
-from launcher_process import (ADAPTER_ERROR_READ_LIMIT, ADAPTER_READ_LIMIT, AdapterRequestError,
-                              ProcessManager, normalize_lora_listing)
-from presets import (change_preset, export_presets, import_presets, load_document, new_document,
-                     resolved_settings, save_document)
-from server import IMPORT_MAX_BYTES, REQUEST_MAX_BYTES, create_app, create_http_server
-from settings import (ADAPTER_FLAGS, DEFAULTS, MAX_TEXT_ADAPTERS,
-                      validate_adapter_scale, validate_lora_adapters, validate_settings)
+from tools.gui.command import adapter_argument, build_command
+from tools.gui import extensions
+from tools.gui.launcher_process import (ADAPTER_ERROR_READ_LIMIT, ADAPTER_READ_LIMIT, AdapterRequestError,
+                                        ProcessManager, normalize_lora_listing)
+from tools.gui.presets import (change_preset, export_presets, import_presets, load_document, new_document,
+                               resolved_settings, save_document)
+from tools.gui.server import IMPORT_MAX_BYTES, REQUEST_MAX_BYTES, create_app, create_http_server
+from tools.gui.settings import (ADAPTER_FLAGS, DEFAULTS, MAX_TEXT_ADAPTERS,
+                                validate_adapter_scale, validate_lora_adapters, validate_settings)
 
 PYTHON = getattr(sys, "_base_executable", sys.executable)
 
@@ -351,7 +350,7 @@ Server:
                         return subprocess.CompletedProcess(cmd, help_code, stdout=help_text, stderr="")
                     raise AssertionError(f"Unexpected command {cmd}")
 
-                with patch("extensions.subprocess.run", side_effect=fake_run) as mocked:
+                with patch("tools.gui.extensions.subprocess.run", side_effect=fake_run) as mocked:
                     info = extensions.inspect_executable(str(exe), store_dir=root / "store", refresh=True)
                     self.assertEqual(mocked.call_count, 2)
                     self.assertEqual(info["adapter_flags"],
@@ -520,7 +519,7 @@ class AdapterProcessTest(unittest.TestCase):
         self.assertEqual(caught.exception.status, 404)
         self.server.handler = lambda method, path, body: (200, [])
         self.server.delay = 0.4
-        with patch("launcher_process.ADAPTER_REQUEST_TIMEOUT", 0.08):
+        with patch("tools.gui.launcher_process.ADAPTER_REQUEST_TIMEOUT", 0.08):
             with self.assertRaises(AdapterRequestError) as caught:
                 manager.get_lora_adapters(pid)
         self.assertEqual(caught.exception.status, 504)
@@ -765,7 +764,7 @@ class AdapterServerRouteTest(unittest.TestCase):
         document = new_document(DEFAULTS | {"provider_options": {"--extension-padding": padding_text}})
         config = self.root / "large.json"
         save_document(config, document)
-        with patch("server.inspect_executable", return_value={
+        with patch("tools.gui.server.inspect_executable", return_value={
             "available": False, "options": [], "extensions": [], "draft_options": {}, "adapter_flags": None,
         }):
             large_app = create_app(config, self.manager, self.exiting)

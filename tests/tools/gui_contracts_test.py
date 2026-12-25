@@ -1,5 +1,6 @@
 """Contract and drift-guard tests across Python settings, HTML controls, and CLI flags."""
 
+import ast
 from collections import Counter
 from html.parser import HTMLParser
 from pathlib import Path
@@ -9,15 +10,14 @@ import tempfile
 import threading
 import unittest
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools/gui"))
+from tools.gui.command import build_command
+from tools.gui.launcher_process import ProcessManager
+from tools.gui.models import SPECULATIVE_MODES
+from tools.gui.server import create_app
+from tools.gui.settings import (ADAPTER_FLAGS, CORE_CLI_FLAGS, DEFAULTS, EXCLUSIVE_ZERO_HTML_MIN,
+                                FIELDS, FLOAT_LIMITS, INTEGER_LIMITS, validate_settings)
 
-from command import build_command
-from launcher_process import ProcessManager
-from models import SPECULATIVE_MODES
-from server import create_app
-from settings import (ADAPTER_FLAGS, CORE_CLI_FLAGS, DEFAULTS, EXCLUSIVE_ZERO_HTML_MIN,
-                      FIELDS, FLOAT_LIMITS, INTEGER_LIMITS, validate_settings)
+ROOT = Path(__file__).resolve().parents[2]
 
 
 COMPOUND_FIELDS = frozenset(
@@ -205,6 +205,41 @@ class GuiContractsTest(unittest.TestCase):
             missing, [],
             f"Flags emitted by build_command were not found in local gufo sources: {missing}",
         )
+
+    def test_installer_and_shared_packages_stay_stdlib_only_and_never_import_gui(self):
+        stdlib = sys.stdlib_module_names
+        violations = []
+        for directory in (ROOT / "tools/installer", ROOT / "tools/shared"):
+            for path in sorted(directory.glob("*.py")):
+                tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+                rel = path.relative_to(ROOT).as_posix()
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.Import):
+                        for alias in node.names:
+                            top = alias.name.split(".")[0]
+                            if alias.name.startswith("tools.gui") or (top != "tools" and top not in stdlib):
+                                violations.append(f"{rel}:{node.lineno}: import {alias.name}")
+                    elif isinstance(node, ast.ImportFrom) and node.module:
+                        top = node.module.split(".")[0]
+                        if node.module.startswith("tools.gui") or (top != "tools" and top not in stdlib):
+                            violations.append(f"{rel}:{node.lineno}: from {node.module}")
+        self.assertEqual(violations, [], "Forbidden imports in stdlib-only packages:\n" + "\n".join(violations))
+
+    def test_library_and_test_modules_do_not_mutate_sys_path(self):
+        # Only direct-script entry points may bootstrap repo root when run without -m.
+        allowed_entrypoints = {"tools/gui/server.py", "tools/installer/main.py"}
+        mutators = []
+        for directory in (ROOT / "tools", ROOT / "tests/tools"):
+            for path in sorted(directory.rglob("*.py")):
+                rel = path.relative_to(ROOT).as_posix()
+                if rel in allowed_entrypoints:
+                    continue
+                tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+                for node in ast.walk(tree):
+                    if (isinstance(node, ast.Attribute) and node.attr == "path"
+                            and isinstance(node.value, ast.Name) and node.value.id == "sys"):
+                        mutators.append(f"{rel}:{node.lineno}")
+        self.assertEqual(mutators, [], f"Unexpected sys.path access in: {mutators}")
 
 
 if __name__ == "__main__":

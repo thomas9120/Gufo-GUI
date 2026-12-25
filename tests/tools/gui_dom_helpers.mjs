@@ -11,11 +11,10 @@ const { JSDOM } = require("jsdom");
 const python = process.env.GUI_TEST_PYTHON || path.join(root, process.platform === "win32"
   ? "build/gui-env/Scripts/python.exe" : "build/gui-env/bin/python");
 const fixture = JSON.parse(execFileSync(python, ["-c", `
-import json, re, sys, tempfile, threading
+import json, re, tempfile, threading
 from pathlib import Path
-sys.path.insert(0, 'tools/gui')
-from server import create_app
-from launcher_process import ProcessManager
+from tools.gui.server import create_app
+from tools.gui.launcher_process import ProcessManager
 with tempfile.TemporaryDirectory() as directory:
     app = create_app(Path(directory) / 'settings.json', ProcessManager(), threading.Event())
     client = app.test_client()
