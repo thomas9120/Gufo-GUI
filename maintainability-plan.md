@@ -227,17 +227,17 @@ shellcheck -x -P tools/linux -S warning launch-gui.sh tools/linux/*.sh
 - Modify `tools/gui/static/settings-form.js`, `tools/gui/static/setup.js`, `tools/gui/static/extensions-dialog.js`, `tools/gui/static/runtime.js`, `tools/gui/static/app.js`
 
 **Checklist:**
-- [ ] Create `tools/gui/static/poller.js` exporting `createPoller(fn, intervalMs)`:
+- [x] Create `tools/gui/static/poller.js` exporting `createPoller(fn, intervalMs)`:
   - Tracks a monotonic generation counter + `stopped` flag so an in-flight `await` resolving after `stop()` or restart is discarded and cannot reschedule polling.
   - Export shared `JOB_STATUS_BADGES` (`idle`, `planning`, `plan_ready`, `running`, `succeeded`, `failed`, `cancelled`, `restarting`) used by both `setup.js` and `extensions-dialog.js`.
-- [ ] Adopt `createPoller` in `runtime.js`, `setup.js`, and `extensions-dialog.js` (fixing the closed-dialog in-flight poll race in `extensions-dialog.js`).
-- [ ] Expose `is_official` on setup plans and `phase_order` from `/api/setup/status` (`setup_manager.py`), then delete `DEFAULT_REPO`, `DEFAULT_BRANCH`, `OFFICIAL_REPO_RE`, and `PHASE_ORDER` from `tools/gui/static/setup.js`.
-- [ ] Expose `isRunning()` on `extensionsDialog` so `app.js` / `setup.js` can also disable Start/Setup while a background extension task is running with the modal closed (matching backend `_assert_idle_for`).
-- [ ] Split `tools/gui/static/settings-form.js` by cohesion:
+- [x] Adopt `createPoller` in `runtime.js`, `setup.js`, and `extensions-dialog.js` (fixing the closed-dialog in-flight poll race in `extensions-dialog.js`).
+- [x] Expose `is_official` on setup plans and `phase_order` from `/api/setup/status` (`setup_manager.py`), then delete `DEFAULT_REPO`, `DEFAULT_BRANCH`, `OFFICIAL_REPO_RE`, and `PHASE_ORDER` from `tools/gui/static/setup.js`.
+- [x] Expose `isRunning()` on `extensionsDialog` so `app.js` / `setup.js` can also disable Start/Setup while a background extension task is running with the modal closed (matching backend `_assert_idle_for`).
+- [x] Split `tools/gui/static/settings-form.js` by cohesion:
   - Move adapter row DOM & summary logic to `adapter-rows.js`.
   - Move extension summary & provider-option rendering/reading to `provider-options.js`.
   - Keep `settings-form.js` focused on form orchestration, family/mode transitions, and `values()`/`apply()`/`valid()`.
-- [ ] Split `tools/gui/static/setup.js` by cohesion:
+- [x] Split `tools/gui/static/setup.js` by cohesion:
   - Move `renderPlan` and `renderPhases` to `setup-plan.js`.
   - Keep `setup.js` focused on overview, options form, job lifecycle, and log viewer.
 

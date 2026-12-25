@@ -1,6 +1,7 @@
 import { text, rawText } from "./i18n.js";
 import { $, api } from "./api.js";
 import { ask } from "./dialogs.js";
+import { createPoller, JOB_STATUS_BADGES } from "./poller.js";
 
 const REGISTRY_SPEC = /^[a-z][a-z0-9_]*(@[0-9]+\.[0-9]+\.[0-9]+)?$/;
 
@@ -8,11 +9,26 @@ export function isRegistrySource(source) {
   return REGISTRY_SPEC.test(String(source || "").trim());
 }
 
-export function createExtensionsDialog({ getExecutable, getExtensionInfo, isServerActive, onExtensionsUpdated }) {
-  let pollTimer = null;
+export function createExtensionsDialog({
+  getExecutable, getExtensionInfo, isServerActive, onExtensionsUpdated, onStateChange,
+}) {
   let catalogVersion = 0;
+  let dialogSession = 0;
   let jobState = { state: "idle", logs: [] };
   let lastNotifiedKey = "";
+
+  const poller = createPoller(async (isCurrent) => {
+    try {
+      const snapshot = await api("extensions/job");
+      if (!isCurrent()) return false;
+      renderJob(snapshot, { fromPoller: true });
+      return runningJob();
+    } catch (error) {
+      if (!isCurrent()) return false;
+      text($("ext-dialog-error"), error.message);
+      return false;
+    }
+  }, 800);
 
   function runningJob() {
     return jobState.state === "running";
@@ -44,16 +60,9 @@ export function createExtensionsDialog({ getExecutable, getExtensionInfo, isServ
     }
   }
 
-  function renderJob(snapshot) {
+  function renderJob(snapshot, { fromPoller = false } = {}) {
     jobState = snapshot || { state: "idle", logs: [] };
-    const statusMap = {
-      idle: ["Idle", "status"],
-      running: ["Running", "status loading"],
-      succeeded: ["Complete", "status ready"],
-      failed: ["Failed", "status failed"],
-      cancelled: ["Cancelled", "status"],
-    };
-    const [label, cls] = statusMap[jobState.state] || statusMap.idle;
+    const [label, cls] = JOB_STATUS_BADGES[jobState.state] || JOB_STATUS_BADGES.idle;
     text($("ext-job-status"), label);
     $("ext-job-status").className = cls;
     if (jobState.logs?.length) {
@@ -64,12 +73,12 @@ export function createExtensionsDialog({ getExecutable, getExtensionInfo, isServ
     }
     if (jobState.error) text($("ext-dialog-error"), jobState.error);
     updateButtons();
+    onStateChange?.();
 
-    if (jobState.state === "running") {
-      schedulePoll();
+    if (runningJob()) {
+      if (!fromPoller && $("extensions-dialog").open) poller.schedule();
     } else {
-      clearTimeout(pollTimer);
-      pollTimer = null;
+      poller.stop();
       const key = `${jobState.state}:${jobState.operation}:${jobState.target}:${jobState.exit_code}`;
       if (jobState.state === "succeeded" && key !== lastNotifiedKey) {
         lastNotifiedKey = key;
@@ -77,17 +86,6 @@ export function createExtensionsDialog({ getExecutable, getExtensionInfo, isServ
         loadCatalog();
       }
     }
-  }
-
-  function schedulePoll() {
-    clearTimeout(pollTimer);
-    pollTimer = setTimeout(async () => {
-      try {
-        renderJob(await api("extensions/job"));
-      } catch (error) {
-        text($("ext-dialog-error"), error.message);
-      }
-    }, 800);
   }
 
   function renderCatalog(catalog) {
@@ -260,19 +258,23 @@ export function createExtensionsDialog({ getExecutable, getExtensionInfo, isServ
   }
 
   async function open() {
+    const session = ++dialogSession;
     $("extensions-dialog").showModal();
     updateButtons();
     await loadCatalog();
+    if (session !== dialogSession || !$("extensions-dialog").open) return;
     try {
-      renderJob(await api("extensions/job"));
+      const snapshot = await api("extensions/job");
+      if (session !== dialogSession || !$("extensions-dialog").open) return;
+      renderJob(snapshot);
     } catch { /* Ignore initial job check errors. */ }
   }
 
   $("manage-extensions")?.addEventListener("click", open);
   $("close-extensions-dialog")?.addEventListener("click", () => $("extensions-dialog").close());
   $("extensions-dialog")?.addEventListener("close", () => {
-    clearTimeout(pollTimer);
-    pollTimer = null;
+    dialogSession += 1;
+    poller.stop();
   });
   $("ext-catalog-refresh")?.addEventListener("click", loadCatalog);
   $("ext-update-all")?.addEventListener("click", () => startUpdate(""));
@@ -288,5 +290,13 @@ export function createExtensionsDialog({ getExecutable, getExtensionInfo, isServ
     }
   });
 
-  return { open, syncServerState: updateButtons };
+  return {
+    open,
+    isRunning: runningJob,
+    syncServerState: updateButtons,
+    dispose() {
+      dialogSession += 1;
+      poller.stop();
+    },
+  };
 }

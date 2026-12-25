@@ -236,6 +236,10 @@ class GuiSetupTest(unittest.TestCase):
         self.assertEqual(ready["plan"]["repository"], fork_repo)
         self.assertEqual(ready["plan"]["branch"], "dev")
         self.assertEqual(ready["plan"]["jobs"], 6)
+        self.assertIs(ready["plan"]["is_official"], False)
+
+        status = self.client.get("/api/setup/status", headers=self.headers).json
+        self.assertEqual(status["phase_order"], list(installer_core.PHASES))
 
         # Must explicitly confirm and match planned action.
         unconfirmed = self.client.post("/api/setup/execute", json={"action": "install", "confirmed": False},
@@ -274,7 +278,8 @@ class GuiSetupTest(unittest.TestCase):
 
         # Plan succeeds while idle, then block execute when server is active.
         self.client.post("/api/setup/plan", json={"action": "repair"}, headers=self.headers)
-        wait_for_state(self.client, self.headers, {"plan_ready"})
+        official_plan = wait_for_state(self.client, self.headers, {"plan_ready"})
+        self.assertIs(official_plan["plan"]["is_official"], True)
 
         self.manager.snapshot.return_value = {"state": "ready", "pid": 1234}
         blocked = self.client.post("/api/setup/execute", json={"action": "repair", "confirmed": True},

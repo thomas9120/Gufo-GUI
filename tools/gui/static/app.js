@@ -64,9 +64,10 @@ function updateControls() {
   const state = runtime.state;
   const active = isServerActive();
   const setupRunning = Boolean(setupView?.isRunning());
+  const extRunning = Boolean(extensionsDialog?.isRunning());
   $("settings-form").inert = !form || busy || closed;
   $("clear-settings").disabled = !form || busy || closed;
-  $("start-button").disabled = !form || busy || active || setupRunning || closed;
+  $("start-button").disabled = !form || busy || active || setupRunning || extRunning || closed;
   $("stop-button").disabled = busy || !active || state.state === "stopping" || closed;
   $("exit-button").disabled = busy || closed;
   presets?.render();
@@ -158,6 +159,7 @@ $("exit-button").addEventListener("click", () => action(async () => {
   if (!await confirmBusyAction(runtime.state, "exit")) return;
   await api("exit", {});
   closed = true;
+  extensionsDialog?.dispose();
   setupView?.dispose();
   runtime.close();
   notice("Launcher closed. Saved presets will be restored next time.", true);
@@ -204,13 +206,16 @@ updateControls();
         form.setExtensions(info);
         edited();
       },
+      onStateChange: updateControls,
     });
     setupView = createSetupView({
       isServerActive,
+      isExtensionRunning: () => Boolean(extensionsDialog?.isRunning()),
       onStateChange: () => {
         updateInstallBanner();
         updateSetupPill();
-        $("start-button").disabled = !form || busy || isServerActive() || Boolean(setupView?.isRunning()) || closed;
+        $("start-button").disabled = !form || busy || isServerActive()
+          || Boolean(setupView?.isRunning()) || Boolean(extensionsDialog?.isRunning()) || closed;
         extensionsDialog?.syncServerState();
       },
       onGoToLauncher: () => setView("launcher"),

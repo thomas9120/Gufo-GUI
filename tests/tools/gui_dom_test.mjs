@@ -1146,6 +1146,86 @@ test("extensions dialog reports the engine extension API and blocks builds witho
   assert.equal(env.$("ext-catalog-list").querySelector("button[data-ext-action]").disabled, true);
 });
 
+test("closing extensions dialog cancels in-flight job polls and running jobs block Start and Setup", async (t) => {
+  const env = await setup(t);
+  let jobPolls = 0;
+  let resolveInFlightPoll = null;
+  let nextJobState = { state: "idle", logs: [] };
+
+  env.window.fetch = async (url) => {
+    if (url === "/api/settings") return { ok: true, json: async () => structuredClone(env.initial) };
+    if (url === "/api/status") return { ok: true, json: async () => ({ state: "stopped", logs: [], pid: null }) };
+    if (url === "/api/preview") return { ok: true, json: async () => ({ command: "gufo" }) };
+    if (url === "/api/extensions/catalog") {
+      return {
+        ok: true,
+        json: async () => ({
+          available: true,
+          registry_error: "",
+          extensions: [{ name: "lfm3", newest: "0.4.0", builtin: false, installed: false }],
+        }),
+      };
+    }
+    if (url === "/api/extensions/install") {
+      nextJobState = { state: "running", operation: "install", target: "lfm3", logs: ["Building..."] };
+      return { ok: true, json: async () => structuredClone(nextJobState) };
+    }
+    if (url === "/api/extensions/job") {
+      jobPolls += 1;
+      if (jobPolls === 2) {
+        return new Promise((resolve) => {
+          resolveInFlightPoll = () => resolve({
+            ok: true,
+            json: async () => ({ state: "running", operation: "install", target: "lfm3", logs: ["Stale after close"] }),
+          });
+        });
+      }
+      return { ok: true, json: async () => structuredClone(nextJobState) };
+    }
+    assert.fail(`Unexpected request ${url}`);
+  };
+
+  await env.use("app.js");
+  await tick();
+  assert.equal(env.$("start-button").disabled, false);
+  assert.equal(env.$("setup-action-install").disabled, false);
+
+  env.$("manage-extensions").click();
+  await tick(); await tick();
+  assert.equal(jobPolls, 1);
+
+  env.$("ext-source-input").value = "lfm3";
+  env.$("ext-install-button").click();
+  await tick(); await tick();
+  assert.equal(env.$("start-button").disabled, true);
+  assert.equal(env.$("setup-action-install").disabled, true);
+  assert.equal(env.$("setup-execute-button").disabled, true);
+
+  // Wait for the 800ms poll to fire and remain in-flight, then close the modal before it resolves.
+  await new Promise((resolve) => setTimeout(resolve, 900));
+  assert.equal(jobPolls, 2);
+  assert.ok(resolveInFlightPoll);
+  env.$("extensions-dialog").close();
+
+  // Resolving the stale in-flight response must not update logs or reschedule polling.
+  resolveInFlightPoll();
+  await tick(); await tick();
+  assert.equal(env.$("ext-job-logs").textContent, "Building...");
+  assert.equal(env.$("start-button").disabled, true);
+  assert.equal(env.$("setup-action-install").disabled, true);
+  await new Promise((resolve) => setTimeout(resolve, 950));
+  assert.equal(jobPolls, 2);
+
+  // Reopening after the job finishes re-enables Start and Setup.
+  nextJobState = { state: "succeeded", operation: "install", target: "lfm3", exit_code: 0, logs: ["Installed"] };
+  env.$("manage-extensions").click();
+  await tick(); await tick();
+  assert.equal(jobPolls, 3);
+  assert.equal(env.$("start-button").disabled, false);
+  assert.equal(env.$("setup-action-install").disabled, false);
+  assert.equal(env.$("setup-execute-button").disabled, false);
+});
+
 test("models folder picker shows GGUF files for reference, falls back from dead paths, and resolves typed paths", async (t) => {
   const env = await setup(t);
   const { initFilePicker } = await env.use("file-picker.js");
@@ -1361,6 +1441,7 @@ test("Launcher shows Install Gufo banner when executable is missing and switches
           gui_update: { eligible: true, revision: "abc1234", reason: "" },
           managed_restart: true,
           phases: { inspect: "Inspect machine and tools", build: "Compile engine", complete: "Finish" },
+          phase_order: ["inspect", "build", "complete"],
           latest_log: "",
           job: structuredClone(jobState),
         }),
@@ -1379,6 +1460,7 @@ test("Launcher shows Install Gufo banner when executable is missing and switches
           gufoPath: "D:\\AI\\gufo-fork",
           repository: body.options.gufo_repo,
           branch: body.options.gufo_branch,
+          is_official: false,
           jobs: body.options.jobs,
           packages: [{ name: "Git", action: "reuse", path: "git.exe" }],
           missing: [],
@@ -1496,6 +1578,7 @@ test("?view=setup opens directly on Setup, polls cursor logs, progresses phases,
             dependencies: "Prepare libraries and GPU runtime", build: "Compile engine",
             verify: "Verify executable and GPU", complete: "Finish",
           },
+          phase_order: ["inspect", "tools", "source", "dependencies", "build", "verify", "complete"],
           latest_log: "",
           job: structuredClone(currentJob),
         }),
@@ -1507,7 +1590,7 @@ test("?view=setup opens directly on Setup, polls cursor logs, progresses phases,
         id: 1, state: "plan_ready", action: body.action, planned_action: body.action,
         plan: {
           schema: 1, gufoPath: "C:\\Gufo-GUI\\gufo", repository: "https://github.com/gufo-org/gufo.git",
-          branch: "main", jobs: 4, packages: [], missing: [], requiresSudo: false,
+          branch: "main", is_official: true, jobs: 4, packages: [], missing: [], requiresSudo: false,
         },
         lines: ["Plan ready"], next_cursor: 1,
       };
@@ -1605,6 +1688,7 @@ test("Setup checks for Gufo-GUI updates, previews target revision, and translate
           gui_update: { eligible: true, revision: "abc1234", reason: "" },
           managed_restart: true,
           phases: { inspect: "Inspect machine and tools", complete: "Finish" },
+          phase_order: ["inspect", "complete"],
           latest_log: "",
           job: {
             id: 0, state: "idle", action: "", phase: "", phase_label: "",

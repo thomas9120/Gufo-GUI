@@ -1,24 +1,14 @@
 import { text, rawText, t } from "./i18n.js";
 import { $, api } from "./api.js";
 import { ask } from "./dialogs.js";
+import { createPoller, JOB_STATUS_BADGES } from "./poller.js";
+import { ACTION_LABELS, renderPlan, renderPhases } from "./setup-plan.js";
 
-const DEFAULT_REPO = "https://github.com/gufo-org/gufo.git";
-const DEFAULT_BRANCH = "main";
-const OFFICIAL_REPO_RE = /^https:\/\/github\.com\/gufo-org\/gufo\.git$/i;
 const ACTIVE_STATES = new Set(["planning", "running", "restarting"]);
-const PHASE_ORDER = ["inspect", "tools", "source", "dependencies", "build", "verify", "gui", "complete"];
-const ACTION_LABELS = {
-  install: "Install Gufo",
-  update: "Update engine",
-  repair: "Repair / rebuild",
-  "update-gui": "Update Gufo-GUI",
-};
 
-function isOfficialRepo(repo) {
-  return OFFICIAL_REPO_RE.test(String(repo || DEFAULT_REPO).trim());
-}
-
-export function createSetupView({ isServerActive, onStateChange, onGoToLauncher, onEngineBuilt }) {
+export function createSetupView({
+  isServerActive, isExtensionRunning, onStateChange, onGoToLauncher, onEngineBuilt,
+}) {
   let statusData = null;
   let jobState = { id: 0, state: "idle", lines: [], next_cursor: 0, completed_phases: [] };
   let extensionDirs = [];
@@ -26,12 +16,35 @@ export function createSetupView({ isServerActive, onStateChange, onGoToLauncher,
   let cursor = 0;
   let lastJobId = 0;
   let lastCompletedKey = "";
-  let pollTimer = null;
-  let reloadTimer = null;
   let loadedOnce = false;
   let lastActionRequested = "";
   let checkingGuiUpdate = false;
   let guiCheck = null;
+
+  const jobPoller = createPoller(async (isCurrent) => {
+    try {
+      const snapshot = await api(`setup/job?after=${cursor}`);
+      if (!isCurrent()) return false;
+      renderJob(snapshot, { append: true, fromPoller: true });
+      return ["planning", "running"].includes(jobState.state);
+    } catch (error) {
+      if (!isCurrent() || jobState.state === "restarting") return false;
+      showNotice(error.message, false);
+      return false;
+    }
+  }, 600);
+
+  const reloadPoller = createPoller(async (isCurrent) => {
+    try {
+      const res = await fetch("/", { cache: "no-store" });
+      if (!isCurrent()) return false;
+      if (res.ok) {
+        window.location.reload();
+        return false;
+      }
+    } catch { /* Server is still restarting. */ }
+    return true;
+  }, 1000);
 
   function running() {
     return ACTIVE_STATES.has(jobState.state);
@@ -125,11 +138,12 @@ export function createSetupView({ isServerActive, onStateChange, onGoToLauncher,
   function syncButtons() {
     const busy = running();
     const serverBusy = isServerActive();
+    const extBusy = Boolean(isExtensionRunning?.());
     $("setup-server-warning").hidden = !serverBusy;
     const guiEligible = statusData?.gui_update ? statusData.gui_update.eligible : true;
     for (const button of document.querySelectorAll("[data-setup-action]")) {
       const action = button.dataset.setupAction;
-      button.disabled = busy || (action === "update-gui" && !guiEligible);
+      button.disabled = busy || extBusy || (action === "update-gui" && !guiEligible);
     }
     const checkGuiBtn = $("setup-check-gui-update");
     if (checkGuiBtn) checkGuiBtn.disabled = busy || checkingGuiUpdate || !guiEligible;
@@ -137,7 +151,7 @@ export function createSetupView({ isServerActive, onStateChange, onGoToLauncher,
     $("setup-save-options").disabled = busy;
     $("setup-reset-official").disabled = busy;
     $("setup-ext-dir-add").disabled = busy;
-    $("setup-execute-button").disabled = busy || serverBusy;
+    $("setup-execute-button").disabled = busy || serverBusy || extBusy;
     $("setup-review-back").disabled = busy;
     $("setup-cancel-button").disabled = !["planning", "running"].includes(jobState.state);
     renderExtensionDirs();
@@ -160,8 +174,8 @@ export function createSetupView({ isServerActive, onStateChange, onGoToLauncher,
       text(badge, "Not installed");
       badge.className = "status";
     }
-    const repo = engine.repository || DEFAULT_REPO;
-    const branch = engine.configured_branch || DEFAULT_BRANCH;
+    const repo = engine.repository || data.defaults?.repository || "";
+    const branch = engine.configured_branch || data.defaults?.branch || "";
     rawText($("setup-fact-source"), `${repo} (${branch})`);
     $("setup-fork-badge").hidden = engine.is_official !== false;
     rawText($("setup-fact-path"), engine.path || "—");
@@ -195,230 +209,7 @@ export function createSetupView({ isServerActive, onStateChange, onGoToLauncher,
     syncButtons();
   }
 
-  function appendMetaItem(dl, labelKey, value, useCode = false) {
-    const wrap = document.createElement("div");
-    const dt = document.createElement("dt");
-    text(dt, labelKey);
-    const dd = document.createElement("dd");
-    if (useCode) {
-      const code = document.createElement("code");
-      code.textContent = value;
-      dd.append(code);
-    } else {
-      dd.textContent = value;
-    }
-    wrap.append(dt, dd);
-    dl.append(wrap);
-  }
-
-  function renderPlan(snapshot) {
-    const card = $("setup-review-card");
-    if (snapshot.state !== "plan_ready" || !snapshot.plan) {
-      card.hidden = true;
-      return;
-    }
-    const plan = snapshot.plan;
-    const action = snapshot.planned_action || snapshot.action;
-    card.hidden = false;
-
-    const meta = $("setup-plan-meta");
-    const pkgList = $("setup-plan-packages");
-    const notesList = $("setup-review-notes");
-    meta.replaceChildren();
-    pkgList.replaceChildren();
-    notesList.replaceChildren();
-    $("setup-fork-warning").hidden = true;
-    $("setup-plan-missing").hidden = true;
-    $("setup-linux-sudo").hidden = true;
-    $("setup-winget-note").hidden = true;
-
-    if (action === "update-gui") {
-      if (plan.status) {
-        guiCheck = {
-          status: plan.status,
-          revision: plan.revision || "",
-          remote_revision: plan.remoteRevision || "",
-          update_available: Boolean(plan.updateAvailable),
-          up_to_date: Boolean(plan.upToDate),
-          ahead: Boolean(plan.ahead),
-        };
-        renderGuiCheckBadge(guiCheck);
-      }
-      if (plan.updateAvailable && plan.remoteRevision) {
-        text($("setup-review-summary"), "Fast-forward Gufo-GUI on main from {revision} to {remote}.", {
-          revision: plan.revision || "—",
-          remote: plan.remoteRevision,
-        });
-      } else if (plan.upToDate) {
-        text($("setup-review-summary"), "Gufo-GUI is already up to date at revision {revision}.", {
-          revision: plan.revision || "—",
-        });
-      } else if (plan.ahead && plan.remoteRevision) {
-        text($("setup-review-summary"), "Gufo-GUI on main ({revision}) is ahead of upstream ({remote}).", {
-          revision: plan.revision || "—",
-          remote: plan.remoteRevision,
-        });
-      } else {
-        text($("setup-review-summary"), "Fast-forward Gufo-GUI on main from revision {revision}.", { revision: plan.revision || "—" });
-      }
-      appendMetaItem(meta, "Repository", plan.repository || "", true);
-      appendMetaItem(meta, "Branch", plan.branch || "main");
-      appendMetaItem(meta, "Current revision", plan.revision || "—", true);
-      if (plan.remoteRevision) {
-        appendMetaItem(meta, "Latest revision", plan.remoteRevision, true);
-      }
-      if (plan.checkError) {
-        text($("setup-plan-missing"), "Could not check GitHub for the latest revision: {detail}", { detail: plan.checkError });
-        $("setup-plan-missing").hidden = false;
-      }
-      const notes = [
-        plan.managedRestart
-          ? "Gufo-GUI will pull the update, refresh Python dependencies if needed, and restart automatically."
-          : "After pulling, restart the launcher manually to load the updated version.",
-        "Stop any running Gufo server first. Engine files, build environments, and saved presets are preserved.",
-      ];
-      for (const line of notes) {
-        const li = document.createElement("li");
-        text(li, line);
-        notesList.append(li);
-      }
-      syncButtons();
-      return;
-    }
-
-    const repo = plan.repository || DEFAULT_REPO;
-    const branch = plan.branch || DEFAULT_BRANCH;
-    const official = isOfficialRepo(repo);
-    text($("setup-review-summary"), official
-      ? "{action} · official Gufo ({branch})"
-      : "{action} · custom Gufo fork ({branch})", {
-      action: t(ACTION_LABELS[action] || action),
-      branch,
-    });
-
-    if (!official) {
-      text($("setup-fork-warning"),
-        "Custom engine fork: review {repo} ({branch}) before continuing; setup runs its build scripts.",
-        { repo, branch });
-      $("setup-fork-warning").hidden = false;
-    }
-
-    appendMetaItem(meta, "Source repository", repo, true);
-    appendMetaItem(meta, "Branch", branch);
-    appendMetaItem(meta, "Engine folder", plan.gufoPath || "", true);
-    appendMetaItem(meta, "Parallel build jobs", String(plan.jobs ?? 4));
-    if (plan.machine) {
-      const m = plan.machine;
-      const desc = [m.cpu, m.os, m.ramGiB ? `${m.ramGiB} GiB RAM` : ""].filter(Boolean).join(" · ");
-      if (desc) appendMetaItem(meta, "Machine", desc);
-    }
-    if (Array.isArray(plan.space) && plan.space.length) {
-      appendMetaItem(meta, "Free disk space", plan.space.map((s) => `${s.root} ${s.freeGiB} GiB`).join(" · "));
-    }
-
-    const rows = [];
-    for (const pkg of (plan.packages || [])) {
-      rows.push({ name: pkg.name, action: pkg.action || "reuse", detail: pkg.path || pkg.version || "system package" });
-    }
-    for (const key of ["rock", "xrt", "vcpkg"]) {
-      if (plan[key]) {
-        const item = plan[key];
-        rows.push({ name: key.toUpperCase(), action: item.action || "reuse", detail: item.path || item.version || "managed folder" });
-      }
-    }
-    for (const row of rows) {
-      const div = document.createElement("div");
-      div.className = "setup-plan-row";
-      const name = document.createElement("strong");
-      name.textContent = row.name;
-      const badge = document.createElement("span");
-      badge.className = row.action === "reuse" ? "tag" : "tag ext-unknown-tag";
-      badge.textContent = row.action;
-      const detail = document.createElement("code");
-      detail.className = "setup-plan-detail";
-      detail.textContent = row.detail;
-      div.append(name, badge, detail);
-      pkgList.append(div);
-    }
-
-    if (Array.isArray(plan.missing) && plan.missing.length) {
-      text($("setup-plan-missing"), "Missing prerequisites: {items}", { items: plan.missing.join(", ") });
-      $("setup-plan-missing").hidden = false;
-    }
-
-    if (plan.requiresSudo && Array.isArray(plan.systemPackages) && plan.systemPackages.length) {
-      const manager = plan.packageManager || "apt-get";
-      const cmd = `sudo ${manager} ${manager === "pacman" ? "-S --needed --noconfirm" : "install -y"} ${plan.systemPackages.join(" ")}`;
-      rawText($("setup-sudo-command"), cmd);
-      const pkexecWrap = $("setup-pkexec-wrap");
-      pkexecWrap.hidden = !plan.pkexecAvailable;
-      $("setup-use-pkexec").checked = Boolean(plan.pkexecAvailable);
-      $("setup-linux-sudo").hidden = false;
-    }
-
-    const hasWingetInstall = (plan.packages || []).some((p) => p.wingetId && p.action === "install");
-    $("setup-winget-note").hidden = !hasWingetInstall;
-
-    const notes = [
-      official
-        ? "Engine updates track upstream; compatibility with Gufo-GUI can change."
-        : "Engine updates track the configured branch on this fork; compatibility with Gufo-GUI can change.",
-      "Install and Repair reuse the existing source revision; Update fast-forwards the configured branch.",
-      "Builds run in place. Stop the engine before continuing. Models and saved presets are preserved.",
-    ];
-    for (const line of notes) {
-      const li = document.createElement("li");
-      text(li, line);
-      notesList.append(li);
-    }
-    syncButtons();
-  }
-
-  function renderPhases(snapshot) {
-    const list = $("setup-phases");
-    list.replaceChildren();
-    if (snapshot.action === "update-gui") {
-      list.hidden = true;
-      return;
-    }
-    list.hidden = false;
-    const phases = statusData?.phases || {};
-    const completed = new Set(snapshot.completed_phases || []);
-    const active = snapshot.phase || "";
-    const relevant = snapshot.state === "planning"
-      ? ["inspect"]
-      : PHASE_ORDER.filter((key) => key !== "gui" && (key !== "dependencies" || statusData?.platform?.windows !== false || completed.has("dependencies")));
-    for (const key of relevant) {
-      const li = document.createElement("li");
-      const isDone = (completed.has(key) && key !== active) || snapshot.state === "succeeded";
-      const isActive = key === active && ["planning", "running"].includes(snapshot.state);
-      li.className = isDone ? "done" : isActive ? "active" : "";
-      const marker = document.createElement("span");
-      marker.className = "setup-phase-dot";
-      marker.textContent = isDone ? "✓" : isActive ? "●" : "○";
-      const label = document.createElement("span");
-      text(label, phases[key] || key);
-      li.append(marker, label);
-      list.append(li);
-    }
-  }
-
-  function startAutoReloadWatch() {
-    if (reloadTimer) return;
-    const poll = async () => {
-      try {
-        const res = await fetch("/", { cache: "no-store" });
-        if (res.ok) {
-          window.location.reload();
-          return;
-        }
-      } catch { /* Server is still restarting. */ }
-      reloadTimer = setTimeout(poll, 1000);
-    };
-    reloadTimer = setTimeout(poll, 1500);
-  }
-
-  function renderJob(snapshot, { append = true } = {}) {
+  function renderJob(snapshot, { append = true, fromPoller = false } = {}) {
     if (!snapshot) return;
     if (snapshot.id !== lastJobId || snapshot.truncated || !append) {
       lastJobId = snapshot.id;
@@ -430,22 +221,18 @@ export function createSetupView({ isServerActive, onStateChange, onGoToLauncher,
     cursor = snapshot.next_cursor ?? cursor;
     jobState = snapshot;
 
-    renderPlan(snapshot);
+    renderPlan(snapshot, {
+      statusData,
+      onGuiCheck(check) {
+        guiCheck = check;
+        renderGuiCheckBadge(guiCheck);
+      },
+    });
 
     const showActivity = snapshot.state !== "idle" && !(snapshot.state === "plan_ready" && !logLines.length);
     $("setup-activity-card").hidden = !showActivity;
 
-    const statusMap = {
-      idle: ["Idle", "status"],
-      planning: ["Inspecting", "status loading"],
-      plan_ready: ["Plan ready", "status ready"],
-      running: ["Running", "status loading"],
-      succeeded: ["Complete", "status ready"],
-      failed: ["Failed", "status failed"],
-      cancelled: ["Cancelled", "status"],
-      restarting: ["Restarting", "status loading"],
-    };
-    const [statusLabel, statusClass] = statusMap[snapshot.state] || statusMap.idle;
+    const [statusLabel, statusClass] = JOB_STATUS_BADGES[snapshot.state] || JOB_STATUS_BADGES.idle;
     text($("setup-job-status"), statusLabel);
     $("setup-job-status").className = statusClass;
 
@@ -459,7 +246,7 @@ export function createSetupView({ isServerActive, onStateChange, onGoToLauncher,
       rawText($("setup-activity-meta"), "");
     }
 
-    renderPhases(snapshot);
+    renderPhases(snapshot, statusData);
 
     const pre = $("setup-output");
     if (logLines.length) {
@@ -495,14 +282,12 @@ export function createSetupView({ isServerActive, onStateChange, onGoToLauncher,
     syncButtons();
 
     if (snapshot.state === "restarting") {
-      clearTimeout(pollTimer);
-      pollTimer = null;
-      startAutoReloadWatch();
+      jobPoller.stop();
+      if (!reloadPoller.isActive()) reloadPoller.schedule(1500);
     } else if (["planning", "running"].includes(snapshot.state)) {
-      schedulePoll();
+      if (!fromPoller) jobPoller.schedule();
     } else {
-      clearTimeout(pollTimer);
-      pollTimer = null;
+      jobPoller.stop();
       const key = `${snapshot.id}:${snapshot.state}:${snapshot.exit_code}`;
       if (snapshot.state === "succeeded" && key !== lastCompletedKey) {
         lastCompletedKey = key;
@@ -516,19 +301,6 @@ export function createSetupView({ isServerActive, onStateChange, onGoToLauncher,
         $("setup-review-card").scrollIntoView?.({ block: "nearest" });
       }
     }
-  }
-
-  function schedulePoll() {
-    clearTimeout(pollTimer);
-    pollTimer = setTimeout(async () => {
-      try {
-        const snapshot = await api(`setup/job?after=${cursor}`);
-        renderJob(snapshot, { append: true });
-      } catch (error) {
-        if (jobState.state === "restarting") return;
-        showNotice(error.message, false);
-      }
-    }, 600);
   }
 
   async function refreshStatus({ keepForm = false } = {}) {
@@ -572,6 +344,7 @@ export function createSetupView({ isServerActive, onStateChange, onGoToLauncher,
   async function startPlan(action) {
     showNotice("");
     lastActionRequested = action;
+    jobPoller.stop();
     try {
       const payload = { action };
       if (action !== "update-gui") payload.options = readOptionsForm();
@@ -587,6 +360,7 @@ export function createSetupView({ isServerActive, onStateChange, onGoToLauncher,
   async function startExecute() {
     if (!jobState.planned_action) return;
     showNotice("");
+    jobPoller.stop();
     try {
       const action = jobState.planned_action;
       let elevation = "";
@@ -721,13 +495,13 @@ export function createSetupView({ isServerActive, onStateChange, onGoToLauncher,
     seedSummary(summary) {
       if (summary?.job?.running) {
         jobState = { ...jobState, state: summary.job.state, action: summary.job.action, phase: summary.job.phase, phase_label: summary.job.phase_label };
-        schedulePoll();
+        jobPoller.schedule();
         onStateChange?.();
       }
     },
     dispose() {
-      clearTimeout(pollTimer);
-      clearTimeout(reloadTimer);
+      jobPoller.stop();
+      reloadPoller.stop();
     },
   };
 }
