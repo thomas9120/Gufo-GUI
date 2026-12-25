@@ -142,6 +142,8 @@ export const messages = {
   "Choose DFly2 draft": "选择 DFly2 草稿模型",
   "Select a DFly2 or DFly2.1 safetensors file or checkpoint directory.": "请选择 DFly2 或 DFly2.1 的 safetensors 文件或检查点目录。",
   "DFly": "DFly",
+  "DFlash2": "DFlash2",
+  "MTP": "MTP",
   "Choose the mode for your main model and a matching draft file. Flash-Next uses an MTP sidecar; Qwen3.8-27B uses DFlash2.": "选择与主模型匹配的模式和草稿文件：Flash-Next 使用 MTP，Qwen3.8-27B 使用 DFlash2。",
   "Vision projector": "视觉投影模型",
   "optional": "可选",

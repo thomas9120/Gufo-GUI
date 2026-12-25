@@ -1,7 +1,6 @@
 """Text adapter settings, presets, extension capability discovery, live adapter HTTP and process traffic."""
 
 import json
-import math
 import os
 from pathlib import Path
 import re
@@ -23,9 +22,9 @@ import extensions
 from launcher_process import (ADAPTER_ERROR_READ_LIMIT, ADAPTER_READ_LIMIT, AdapterRequestError,
                               ProcessManager, normalize_lora_listing)
 from presets import (change_preset, export_presets, import_presets, load_document, new_document,
-                     resolved_settings, save_document, validate_document)
+                     resolved_settings, save_document)
 from server import IMPORT_MAX_BYTES, REQUEST_MAX_BYTES, create_app, create_http_server
-from settings import (ADAPTER_FLAGS, ADAPTER_KINDS, DEFAULTS, MAX_TEXT_ADAPTERS,
+from settings import (ADAPTER_FLAGS, DEFAULTS, MAX_TEXT_ADAPTERS,
                       validate_adapter_scale, validate_lora_adapters, validate_settings)
 
 PYTHON = getattr(sys, "_base_executable", sys.executable)

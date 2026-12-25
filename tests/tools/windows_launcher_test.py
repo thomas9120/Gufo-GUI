@@ -638,3 +638,29 @@ Assert ((Get-Content -LiteralPath (Join-Path $build 'libomp140.x86_64.dll')) -eq
             relaunch_log.read_text(encoding="utf-8").strip(),
             f"UPDATED|8095|{checkout / 'cfg.json'}|True|True|",
         )
+
+    def test_repo_and_branch_validators_match_shared_parity_vectors(self):
+        vectors_path = ROOT / "tests/tools/installer_vectors.json"
+        self.run_ps(
+            f"$vectors = Get-Content -LiteralPath {quote(vectors_path)} -Raw | ConvertFrom-Json\n"
+            + r'''
+foreach ($entry in $vectors.repositories.valid) {
+  $slug = Get-GitHubRepoSlug $entry.url
+  Assert ($slug -eq $entry.slug) "Repo slug mismatch for $($entry.url): got '$slug', expected '$($entry.slug)'"
+  Assert (Test-GufoRepoUrl $entry.url) "Expected valid repo URL: $($entry.url)"
+  $official = Test-OfficialGufoRepo $entry.url
+  Assert ($official -eq [bool]$entry.official) "Official check mismatch for $($entry.url): got $official"
+}
+Assert (-not (Test-GufoRepoUrl '')) 'Empty repo URL must be rejected'
+foreach ($url in $vectors.repositories.invalid) {
+  Assert (-not (Test-GufoRepoUrl $url)) "Expected invalid repo URL: $url"
+  Assert (-not (Test-OfficialGufoRepo $url)) "Invalid repo URL must not be official: $url"
+}
+foreach ($branch in $vectors.branches.valid) {
+  Assert (Test-GufoBranchName $branch) "Expected valid branch: $branch"
+}
+Assert (-not (Test-GufoBranchName '')) 'Empty branch must be rejected'
+foreach ($branch in $vectors.branches.invalid) {
+  Assert (-not (Test-GufoBranchName $branch)) "Expected invalid branch: $branch"
+}
+''')

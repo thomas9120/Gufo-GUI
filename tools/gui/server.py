@@ -23,8 +23,8 @@ from launcher_process import AdapterRequestError, ProcessManager
 from models import MODEL_FAMILIES, SPECULATIVE_MODES
 from presets import (change_preset, export_presets, find_preset, import_presets, load_document,
                      new_document, resolved_settings, save_document)
-from settings import (ADAPTER_INACTIVE_FLAG, ADAPTER_KINDS, DEFAULTS, ROOT, settings_path,
-                      validate_adapter_scale, validate_settings)
+from settings import (ADAPTER_INACTIVE_FLAG, ADAPTER_KINDS, DEFAULTS, ROOT, html_bounds,
+                      settings_path, validate_adapter_scale, validate_settings)
 from setup_manager import RESTART_EXIT_CODE, SetupJobManager
 
 
@@ -121,7 +121,8 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
     @app.get("/")
     def index():
         return render_template("index.html", token=token, request_limits=REQUEST_LIMITS,
-                               adapter_kinds=ADAPTER_KINDS, inactive_flag=ADAPTER_INACTIVE_FLAG)
+                               adapter_kinds=ADAPTER_KINDS, inactive_flag=ADAPTER_INACTIVE_FLAG,
+                               modes=SPECULATIVE_MODES, field_bounds=html_bounds)
 
     @app.get("/logo.jpg")
     def logo():

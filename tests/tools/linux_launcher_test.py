@@ -458,6 +458,53 @@ parse_setup_args --extension-dir "$root/hy4-ext"
             f"UPDATED|--port 8095 --no-browser --config {checkout / 'cfg.json'}",
         )
 
+    def test_repo_and_branch_validators_match_shared_parity_vectors(self):
+        vectors_path = ROOT / "tests/tools/installer_vectors.json"
+        self.run_bash(
+            f"vectors_file={shlex.quote(str(vectors_path))}\n"
+            + r'''
+while IFS= read -r -d '' kind && IFS= read -r -d '' expected && IFS= read -r -d '' value; do
+  case $kind in
+    valid_repo)
+      expected_slug=${expected%%|*}
+      expected_official=${expected#*|}
+      slug=$(github_repo_slug "$value") || fail "Expected valid repo URL: $value"
+      [[ $slug == "$expected_slug" ]] || fail "Repo slug mismatch for $value: got '$slug', expected '$expected_slug'"
+      if [[ $expected_official == true ]]; then
+        is_official_gufo_repo "$value" || fail "Expected official repo: $value"
+      else
+        ! is_official_gufo_repo "$value" || fail "Expected non-official repo: $value"
+      fi
+      ;;
+    invalid_repo)
+      ! github_repo_slug "$value" >/dev/null || fail "Expected invalid repo URL: $value"
+      ! is_official_gufo_repo "$value" || fail "Invalid repo URL must not be official: $value"
+      ;;
+    valid_branch)
+      valid_gufo_branch "$value" || fail "Expected valid branch: $value"
+      ;;
+    invalid_branch)
+      ! valid_gufo_branch "$value" || fail "Expected invalid branch: $value"
+      ;;
+  esac
+done < <(python3 - "$vectors_file" <<'PY'
+import json, sys
+data = json.loads(open(sys.argv[1], encoding="utf-8").read())
+out = sys.stdout.write
+for entry in data["repositories"]["valid"]:
+    out(f"valid_repo\0{entry['slug']}|{'true' if entry['official'] else 'false'}\0{entry['url']}\0")
+for url in data["repositories"]["invalid"]:
+    out(f"invalid_repo\0-\0{url}\0")
+for branch in data["branches"]["valid"]:
+    out(f"valid_branch\0-\0{branch}\0")
+for branch in data["branches"]["invalid"]:
+    out(f"invalid_branch\0-\0{branch}\0")
+PY
+)
+! github_repo_slug "" >/dev/null || fail "Empty repo URL must be rejected"
+! valid_gufo_branch "" || fail "Empty branch must be rejected"
+''')
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -9,6 +9,8 @@ repository="$default_repository"
 branch="$default_branch"
 preset="release"
 stop_label="Setup"
+jobs=4
+extension_dirs=()
 rocm_cmake_packages=(hip hipblas hipblaslt rocblas)
 rocm_headers=(hipcub/hipcub.hpp rocprim/rocprim.hpp rocwmma/rocwmma.hpp)
 pkg_modules=(icu-uc icu-i18n libcurl openssl libpng libjpeg libwebp opus)
@@ -269,6 +271,7 @@ detect_setup_tools() {
   done
 }
 
+# shellcheck disable=SC2034  # rocm_packages is consumed by setup.sh after sourcing common.sh.
 detect_package_manager() {
   if command -v apt-get >/dev/null; then
     package_manager=(apt-get install -y)

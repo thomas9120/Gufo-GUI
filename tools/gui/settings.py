@@ -1,5 +1,6 @@
 """Common launcher fields and validation; no persistence or process operations."""
 
+from dataclasses import dataclass
 import ipaddress
 import json
 import math
@@ -12,10 +13,10 @@ from models import MODEL_FAMILIES, REASONING_LEVELS, SPECULATIVE_MODES, validate
 
 
 ROOT = Path(__file__).resolve().parents[2]
-PATH_FIELDS = ("executable", "models_dir", "model", "mtp_model", "dflash_model", "dfly_model", "dspark_model", "mmproj", "cache_disk_dir")
 PROVIDER_OPTION_NAME = re.compile(r"^--[a-z0-9][a-z0-9-]*$")
 MAX_PROVIDER_OPTIONS = 64
 MAX_TEXT_ADAPTERS = 32
+EXCLUSIVE_ZERO_HTML_MIN = "0.000001"
 # Shared with the browser so the capability warnings follow command construction.
 ADAPTER_KINDS = {
     "lora": {"label": "LoRA", "unit": "--lora", "scaled": "--lora-scaled"},
@@ -26,17 +27,22 @@ ADAPTER_INACTIVE_FLAG = "--lora-init-without-apply"
 ADAPTER_FLAGS = frozenset(
     spec[key] for spec in ADAPTER_KINDS.values() for key in ("unit", "scaled") if key in spec
 ) | {ADAPTER_INACTIVE_FLAG}
-CORE_CLI_FLAGS = frozenset({
-    "-h", "--help", "--host", "--port", "--sessions", "--model", "-m",
-    "--context", "--max-tokens", "--think", "--served-model-name",
-    "--temperature", "--top-k", "--top-p", "--min-p", "--seed",
-    "--repeat-penalty", "--repeat-last-n", "--frequency-penalty",
-    "--presence-penalty", "--reasoning-budget", "--reasoning-effort",
-    "--preserve-thinking", "--cache-ram-bytes", "--cache-disk",
-    "--cache-disk-bytes", "--cache-disk-staging-bytes", "--mmproj",
-    "--speculative", "--mtp-model", "--dspark-model", "--dflash-model",
-    "--draft-tokens", "--min-draft-tokens", "--draft-policy",
+# Flags managed or reserved by the engine/launcher that provider_options may not override.
+RESERVED_CLI_FLAGS = frozenset({
+    "-h", "--help", "-m", "--draft-tokens", "--min-draft-tokens", "--draft-policy",
 })
+
+
+@dataclass(frozen=True)
+class FieldSpec:
+    default: object
+    kind: str  # "str" | "path" | "int" | "float" | "bool" | "enum" | "adapters" | "provider_options"
+    min: int | float | None = None
+    max: int | float | None = None
+    exclusive_min: bool = False
+    choices: tuple[str, ...] = ()
+    cli_flag: str | None = None
+    cli_flags: tuple[str, ...] = ()
 
 
 def default_executable():
@@ -60,63 +66,75 @@ def default_executable():
     return str(source / "build" / ("windows-release" if os.name == "nt" else "release") / name)
 
 
-DEFAULTS = {
-    "executable": default_executable(),
-    "models_dir": str(Path.home()),
-    "model": "",
-    "model_family": "generic",
-    "mtp_model": "",
-    "dflash_model": "",
-    "dfly_model": "",
-    "dspark_model": "",
-    "mmproj": "",  # Empty means engine auto-discovery, not disabled vision.
-    "context": 32768,
-    "max_tokens": 2048,
-    "reasoning_budget": -1,
-    "think": "on",
-    "reasoning_effort": "auto",
-    "preserve_thinking": "auto",
-    "cache_ram_gib": 0,
-    "cache_ram_off": False,
-    "cache_disk": False,
-    "cache_disk_dir": str(Path(os.environ["LOCALAPPDATA"]) / "Gufo" / "cache"
-                          if os.environ.get("LOCALAPPDATA") else Path.home() / ".cache" / "gufo"),
-    "cache_disk_gib": 8,
-    "cache_disk_staging_gib": 0,
-    "host": "127.0.0.1",
-    "port": 8080,
-    "served_model_name": "gufo",
-    "sessions": 1,
-    "temperature": 1.0,
-    "top_k": 20,
-    "top_p": 0.95,
-    "min_p": 0.0,
-    "seed": -1,
-    "repeat_penalty": 1.0,
-    "repeat_last_n": 64,
-    "frequency_penalty": 0.0,
-    "presence_penalty": 0.0,
-    "speculative": "off",
-    "lora_adapters": [],
-    "lora_init_without_apply": False,
-    "provider_options": {},
+def _default_cache_disk_dir():
+    base = Path(os.environ["LOCALAPPDATA"]) / "Gufo" / "cache" if os.environ.get("LOCALAPPDATA") else Path.home() / ".cache" / "gufo"
+    return str(base)
+
+
+FIELDS = {
+    "executable": FieldSpec(default_executable(), "path"),
+    "models_dir": FieldSpec(str(Path.home()), "path"),
+    "model": FieldSpec("", "path", cli_flags=("--model",)),
+    "model_family": FieldSpec("generic", "enum", choices=tuple(MODEL_FAMILIES)),
+    **{
+        spec["file_field"]: FieldSpec("", "path", cli_flags=(spec["flag"],) if spec.get("flag") else ())
+        for spec in SPECULATIVE_MODES.values()
+        if spec.get("file_field")
+    },
+    # Empty means engine auto-discovery, not disabled vision.
+    "mmproj": FieldSpec("", "path", cli_flags=("--mmproj",)),
+    "context": FieldSpec(32768, "int", min=0, max=2**32 - 1, cli_flag="--context"),
+    "max_tokens": FieldSpec(2048, "int", min=-1, max=2**32 - 1, cli_flag="--max-tokens"),
+    "reasoning_budget": FieldSpec(-1, "int", min=-1, max=2**31 - 1, cli_flags=("--reasoning-budget",)),
+    "think": FieldSpec("on", "enum", choices=("auto", "on", "off"), cli_flag="--think"),
+    "reasoning_effort": FieldSpec("auto", "enum", choices=REASONING_LEVELS, cli_flags=("--reasoning-effort",)),
+    "preserve_thinking": FieldSpec("auto", "enum", choices=("auto", "on", "off"), cli_flags=("--preserve-thinking",)),
+    "cache_ram_gib": FieldSpec(0, "int", min=0, max=65536, cli_flags=("--cache-ram-bytes",)),
+    "cache_ram_off": FieldSpec(False, "bool", cli_flags=("--cache-ram-bytes",)),
+    "cache_disk": FieldSpec(False, "bool", cli_flags=("--cache-disk",)),
+    "cache_disk_dir": FieldSpec(_default_cache_disk_dir(), "path", cli_flags=("--cache-disk",)),
+    "cache_disk_gib": FieldSpec(8, "int", min=1, max=65536, cli_flags=("--cache-disk-bytes",)),
+    "cache_disk_staging_gib": FieldSpec(0, "int", min=0, max=65536, cli_flags=("--cache-disk-staging-bytes",)),
+    "host": FieldSpec("127.0.0.1", "str", cli_flags=("--host",)),
+    "port": FieldSpec(8080, "int", min=1, max=65535, cli_flags=("--port",)),
+    "served_model_name": FieldSpec("gufo", "str", cli_flag="--served-model-name"),
+    "sessions": FieldSpec(1, "int", min=1, max=64, cli_flags=("--sessions",)),
+    "temperature": FieldSpec(1.0, "float", min=0, max=2, cli_flag="--temperature"),
+    "top_k": FieldSpec(20, "int", min=0, max=2**31 - 1, cli_flag="--top-k"),
+    "top_p": FieldSpec(0.95, "float", min=0, max=1, exclusive_min=True, cli_flag="--top-p"),
+    "min_p": FieldSpec(0.0, "float", min=0, max=1, cli_flag="--min-p"),
+    "seed": FieldSpec(-1, "int", min=-1, max=2**53 - 1, cli_flag="--seed"),
+    "repeat_penalty": FieldSpec(1.0, "float", min=0, max=100, exclusive_min=True, cli_flag="--repeat-penalty"),
+    "repeat_last_n": FieldSpec(64, "int", min=0, max=2**32 - 1, cli_flag="--repeat-last-n"),
+    "frequency_penalty": FieldSpec(0.0, "float", min=-2, max=2, cli_flag="--frequency-penalty"),
+    "presence_penalty": FieldSpec(0.0, "float", min=-2, max=2, cli_flag="--presence-penalty"),
+    "speculative": FieldSpec("off", "enum", choices=tuple(SPECULATIVE_MODES), cli_flags=("--speculative",)),
+    "lora_adapters": FieldSpec([], "adapters"),
+    "lora_init_without_apply": FieldSpec(False, "bool"),
+    "provider_options": FieldSpec({}, "provider_options"),
 }
-INTEGER_LIMITS = {
-    "context": (0, 2**32 - 1), "max_tokens": (-1, 2**32 - 1),
-    "reasoning_budget": (-1, 2**31 - 1),
-    "port": (1, 65535), "sessions": (1, 64), "top_k": (0, 2**31 - 1),
-    "seed": (-1, 2**53 - 1), "repeat_last_n": (0, 2**32 - 1),
-    "cache_ram_gib": (0, 65536),
-    "cache_disk_gib": (1, 65536), "cache_disk_staging_gib": (0, 65536),
-}
-FLOAT_LIMITS = {
-    "temperature": (0, 2), "top_p": (0, 1), "min_p": (0, 1),
-    "repeat_penalty": (0, 100), "frequency_penalty": (-2, 2),
-    "presence_penalty": (-2, 2),
-}
-ENUMS = {"model_family": tuple(MODEL_FAMILIES), "think": ("auto", "on", "off"),
-         "reasoning_effort": REASONING_LEVELS, "speculative": tuple(SPECULATIVE_MODES),
-         "preserve_thinking": ("auto", "on", "off")}
+
+DEFAULTS = {name: spec.default for name, spec in FIELDS.items()}
+PATH_FIELDS = tuple(name for name, spec in FIELDS.items() if spec.kind == "path")
+INTEGER_LIMITS = {name: (spec.min, spec.max) for name, spec in FIELDS.items() if spec.kind == "int"}
+FLOAT_LIMITS = {name: (spec.min, spec.max) for name, spec in FIELDS.items() if spec.kind == "float"}
+ENUMS = {name: spec.choices for name, spec in FIELDS.items() if spec.kind == "enum"}
+CORE_CLI_FLAGS = RESERVED_CLI_FLAGS | frozenset(
+    flag
+    for spec in FIELDS.values()
+    for flag in (((spec.cli_flag,) if spec.cli_flag else ()) + spec.cli_flags)
+)
+
+
+def html_bounds(name):
+    """HTML numeric input attributes derived from FIELDS for Jinja templates."""
+    spec = FIELDS[name]
+    if spec.kind == "int":
+        return {"min": str(spec.min), "max": str(spec.max), "step": "1"}
+    if spec.kind == "float":
+        low = EXCLUSIVE_ZERO_HTML_MIN if spec.exclusive_min and spec.min == 0 else str(spec.min)
+        return {"min": low, "max": str(spec.max), "step": "any"}
+    raise KeyError(f"{name} is not a numeric field")
 
 # Fields older launchers saved; validate_settings migrates or ignores them.
 LEGACY_FIELDS = {"mtp", "mtp_policy", "mtp_draft_vocab", "prompt_lookup",
