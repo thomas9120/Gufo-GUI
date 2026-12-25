@@ -26,5 +26,6 @@ Install the AMD graphics driver, download a GGUF model or safetensors checkpoint
 - [Installation, existing engines, and custom forks](docs/setup.md)
 - [Updates, repairs, and logs](docs/updates.md)
 - [Command-line examples](docs/cli.md) and [installer automation](tools/installer/README.md#plain-mode-and-automation)
+- [GUI architecture and development guide](docs/gui-development.md)
 
 Simplified Chinese translation by [@jerrydong1988](https://github.com/jerrydong1988).
