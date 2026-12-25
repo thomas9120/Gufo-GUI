@@ -18,19 +18,20 @@ Older presets retain unlimited thinking until a budget is explicitly saved.
 
 1. Choose a models folder and select a main GGUF. Browse subfolders or paste
    an absolute path. For split GGUF models, select the first shard. With
-   **Other / existing configuration**, select a safetensors checkpoint folder
-   instead of an individual `.safetensors` shard; it must contain `config.json`
-   and the weights.
+   **Other / existing configuration** or **Muse Glimmer 1.5**, you can instead
+   select a safetensors checkpoint folder instead of an individual
+   `.safetensors` shard; it must contain `config.json` and the weights.
 2. Choose a model family. Leave speculative decoding **Off** or select a
-   supported mode and its matching file. In the generic family, **DFlash2** can
-   also use a safetensors checkpoint folder when your extension supports it.
-   Gufo checks compatibility at load time.
+   supported mode and its matching file. In **Other / existing configuration**
+   and **Muse Glimmer 1.5**, **DFlash2** can also use a safetensors checkpoint
+   folder when your extension supports it. Gufo checks compatibility at load
+   time.
    - **MTP** supports Flash-Next, NemoChonk Nano 95B-A7B, Qwen4 35B-A3B, and
      extension or custom models under **Other / existing configuration**.
      The sidecar is optional for Qwen4 35B-A3B and **Other / existing
      configuration** (leave it blank to use a model's built-in MTP head).
-   - **DFlash2** supports Qwen4 35B-A3B, Qwen3.8-27B and Inkling 2 Mini
-     on current Gufo builds.
+   - **DFlash2** supports Muse Glimmer 1.5, Qwen4 35B-A3B, Qwen3.8-27B and
+     Inkling 2 Mini on current Gufo builds.
    - **DSpark** supports DeepSeek V4.1 Flash and, on older Gufo builds
      with Inkling DSpark support, Inkling 2 Mini.
    - **DFly** appears for extension or custom models when the selected
@@ -90,6 +91,20 @@ defaults** sets the API name to `inkling-2-mini`, selects the native 1,048,576-t
 context (`0`), enables the model's default high thinking effort, and sets
 temperature 1, top-k 0, top-p 1, and min-p 0. **Lowest effort** can still
 produce a short thought. See [Gufo's Inkling 2 Mini guide](https://github.com/gufo-org/gufo/blob/main/docs/models/inkling-2-mini.md).
+
+**Muse Glimmer 1.5** requires the `muse_glimmer` extension (`muse-glimmer`
+provider, installable via **Manage…** or `gufo extension install muse_glimmer`).
+Select Meta's `Muse-Glimmer-1.5-30B-INT4` safetensors checkpoint folder (leave
+**Vision projector** blank because vision weights are included in the folder) or
+an Unsloth GGUF (`UD-Q4_K_XL` or `UD-IQ4_XS`) with its matching `mmproj` GGUF to
+accept images. For **DFlash2**, select Meta's `Muse-Glimmer-1.5-30B-INT4-assistant`
+checkpoint folder or Unsloth's DFlash2 GGUF. **Use family defaults** sets the
+API name to `muse-glimmer-1.5`, keeps the model's default thinking (`xhigh`
+effort), and sets temperature 1, top-p 0.95, top-k 64, and min-p 0. With
+Thinking Off, the model answers directly unless tools are offered. Extension
+options such as `--current-date` appear under **Extension options** when the
+extension is loaded. See
+[franzmoca's Muse Glimmer 1.5 extension](https://github.com/franzmoca/muse-glimmer-gufo-extension).
 
 **NemoChonk Nano 95B-A7B** requires a Gufo build with the `nemochonk-nano`
 provider (included on Linux and Windows in current Gufo builds).

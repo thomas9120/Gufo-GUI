@@ -340,6 +340,73 @@ test("Inkling 2 Mini offers both draft modes, projector guidance and opt-in defa
   assert.equal(env.$("think").querySelector('[value="off"]').textContent, "Off");
 });
 
+test("Muse Glimmer 1.5 supports safetensors or GGUF, DFlash2, provider warning, defaults, and Chinese translations", async (t) => {
+  const env = await setup(t);
+  const { createSettingsForm } = await env.use("settings-form.js");
+  const { setLanguage } = await env.use("i18n.js");
+  const { settings, families, modes } = env.initial;
+  const form = createSettingsForm(
+    { ...settings, speculative: "mtp", temperature: 0.7, top_p: 1.0, top_k: 20, min_p: 0.05 },
+    families,
+    modes,
+    () => {},
+  );
+  const warning = env.$("family-warning");
+  const dflashGroup = env.$("dflash_model").closest("[data-speculative-file]");
+
+  edit(env, "model_family", "muse_glimmer_1_5");
+  assert.equal(env.$("model_family").selectedOptions[0].textContent, "Muse Glimmer 1.5");
+  assert.deepEqual(Array.from(env.$("speculative").options, ({ value }) => value), ["off", "dflash2"]);
+  assert.equal(form.values().speculative, "off");
+  assert.equal(env.$("model-format").textContent, "GGUF / safetensors");
+  assert.equal(env.window.document.querySelector('[data-browse="model"]').dataset.kind, "model");
+  assert.equal(env.window.document.querySelector('[data-browse="dflash_model"]').dataset.kind, "model");
+  assert.match(env.$("family-hint").textContent, /Muse-Glimmer-1\.5-30B-INT4/);
+  assert.match(env.$("family-hint").textContent, /Muse-Glimmer-1\.5-30B-INT4-assistant/);
+  assert.match(env.$("mmproj-hint").textContent, /INT4 checkpoint folder/);
+  assert.match(env.$("thinking-hint").textContent, /xhigh/);
+  assert.equal(env.$("think").querySelector('[value="off"]').textContent, "Off");
+  assert.equal(env.$("family-defaults").hidden, false);
+
+  edit(env, "speculative", "dflash2");
+  assert.equal(dflashGroup.hidden, false);
+  assert.match(env.$("dflash_model").placeholder, /GGUF or checkpoint folder/);
+  assert.match(env.$("speculative-hint").textContent, /draft file or checkpoint folder/);
+  edit(env, "dflash_model", "D:\\models\\Muse-Glimmer-1.5-30B-INT4-assistant");
+
+  assert.equal(form.values().top_k, 20);
+  env.$("family-defaults").click();
+  const values = form.values();
+  for (const [key, value] of Object.entries(families.muse_glimmer_1_5.defaults)) {
+    assert.equal(values[key], value, key);
+  }
+  assert.equal(values.temperature, 1.0);
+  assert.equal(values.top_p, 0.95);
+  assert.equal(values.top_k, 64);
+  assert.equal(values.min_p, 0.0);
+  assert.equal(values.think, "auto");
+  assert.equal(values.reasoning_effort, "auto");
+  assert.equal(values.served_model_name, "muse-glimmer-1.5");
+  assert.equal(values.speculative, "dflash2");
+  assert.equal(values.dflash_model, "D:\\models\\Muse-Glimmer-1.5-30B-INT4-assistant");
+
+  assert.equal(warning.hidden, true);
+  form.setExtensions({ available: true, providers: [] });
+  assert.equal(warning.hidden, false);
+  assert.match(warning.textContent, /muse-glimmer/);
+
+  setLanguage("zh-CN");
+  assert.equal(env.$("model_family").selectedOptions[0].textContent, "Muse Glimmer 1.5");
+  assert.match(env.$("family-hint").textContent, /muse_glimmer 扩展/);
+  assert.match(env.$("mmproj-hint").textContent, /内置视觉权重/);
+  assert.match(env.$("thinking-hint").textContent, /xhigh 思考强度/);
+  assert.match(warning.textContent, /muse-glimmer/);
+  setLanguage("en");
+
+  form.setExtensions({ available: true, providers: [{ id: "muse-glimmer", available: true }] });
+  assert.equal(warning.hidden, true);
+});
+
 test("NemoChonk Nano uses a separate MTP file, projector guidance, and reports missing engine support", async (t) => {
   const env = await setup(t);
   const { createSettingsForm } = await env.use("settings-form.js");

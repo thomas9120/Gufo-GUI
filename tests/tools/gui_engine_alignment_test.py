@@ -152,6 +152,99 @@ class EngineAlignmentTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Inkling 2 Mini does not support"):
             validate_settings(values | {"speculative": "mtp"})
 
+    def test_muse_glimmer_1_5_defaults_safetensors_and_gguf_support(self):
+        family_id = "muse_glimmer_1_5"
+        family = MODEL_FAMILIES[family_id]
+        self.assertEqual(family["label"], "Muse Glimmer 1.5")
+        self.assertEqual(family["provider"], "muse-glimmer")
+        self.assertEqual(family["weight_formats"], ("gguf", "safetensors"))
+        self.assertEqual(family["safetensors_draft_modes"], ("dflash2",))
+        self.assertIn("Muse-Glimmer-1.5-30B-INT4", family["hint"])
+        self.assertIn("Muse-Glimmer-1.5-30B-INT4-assistant", family["hint"])
+        self.assertIn("INT4", family["projector_hint"])
+        self.assertIn("xhigh", family["thinking_hint"])
+
+        values = {"model_family": family_id, **family["defaults"]}
+        command = build_command(values)
+        expected = {
+            "--served-model-name": "muse-glimmer-1.5",
+            "--think": "auto",
+            "--temperature": "1.0",
+            "--top-p": "0.95",
+            "--top-k": "64",
+            "--min-p": "0.0",
+            "--speculative": "off",
+        }
+        for flag, value in expected.items():
+            self.assertEqual(command[command.index(flag) + 1], value)
+        for flag in ("--mmproj", "--dflash-model", "--reasoning-effort", "--model-family"):
+            self.assertNotIn(flag, command)
+
+        for mode in ("mtp", "dspark"):
+            with self.assertRaisesRegex(ValueError, "Muse Glimmer 1.5 does not support"):
+                validate_settings(values | {"speculative": mode})
+
+        with tempfile.TemporaryDirectory(prefix="gufo muse ") as directory:
+            root = Path(directory)
+            exe = root / "gufo.exe"
+            exe.touch()
+            checkpoint = root / "Muse-Glimmer-1.5-30B-INT4"
+            checkpoint.mkdir()
+            (checkpoint / "config.json").write_text("{}", encoding="utf-8")
+            shard = checkpoint / "model-00001-of-00002.safetensors"
+            shard.touch()
+            (checkpoint / "model-00002-of-00002.safetensors").touch()
+            assistant = root / "Muse-Glimmer-1.5-30B-INT4-assistant"
+            assistant.mkdir()
+            (assistant / "config.json").write_text("{}", encoding="utf-8")
+            (assistant / "model.safetensors").touch()
+
+            safetensors_settings = values | {
+                "executable": str(exe),
+                "model": str(checkpoint),
+                "speculative": "dflash2",
+                "dflash_model": str(assistant),
+            }
+            path = root / "launcher.json"
+            save_document(path, new_document(safetensors_settings))
+            restored = resolved_settings(load_document(path))
+            self.assertEqual(restored["model_family"], family_id)
+            command = build_command(restored, check_files=True)
+            for flag, value in {
+                "--model": str(checkpoint),
+                "--speculative": "dflash2",
+                "--dflash-model": str(assistant),
+                "--temperature": "1.0",
+                "--top-p": "0.95",
+                "--top-k": "64",
+            }.items():
+                self.assertEqual(command[command.index(flag) + 1], value)
+            self.assertNotIn("--mmproj", command)
+
+            with self.assertRaisesRegex(ValueError, "checkpoint folder, not an individual shard"):
+                build_command(safetensors_settings | {"model": str(shard), "speculative": "off"}, check_files=True)
+
+            # Unsloth GGUF weights with separate DFlash2 GGUF and mmproj also validate cleanly.
+            gguf_model = root / "Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf"
+            gguf_draft = root / "Muse-Glimmer-1.5-30B-DFlash2-Q4_K_M.gguf"
+            mmproj = root / "mmproj-BF16.gguf"
+            for gguf in (gguf_model, gguf_draft, mmproj):
+                gguf.write_bytes(b"GGUF")
+            gguf_command = build_command(values | {
+                "executable": str(exe),
+                "model": str(gguf_model),
+                "speculative": "dflash2",
+                "dflash_model": str(gguf_draft),
+                "mmproj": str(mmproj),
+            }, check_files=True)
+            for flag, value in {
+                "--model": str(gguf_model),
+                "--speculative": "dflash2",
+                "--dflash-model": str(gguf_draft),
+                "--mmproj": str(mmproj),
+            }.items():
+                self.assertEqual(gguf_command[gguf_command.index(flag) + 1], value)
+
     def test_nemochonk_defaults_projector_and_separate_mtp_sidecar(self):
         family_id = "nemochonk_nano"
         family = MODEL_FAMILIES[family_id]
