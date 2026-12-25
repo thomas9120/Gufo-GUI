@@ -256,7 +256,7 @@ Each sub-item is independent and can be tackled whenever touching that area:
   - Define a lightweight `LocalizedError(ValueError)` carrying `(template, params)` (whose `str()` formats the English message so all existing Python callers and tests still see the exact English string).
   - Return `{error, template, params}` from `server.py`'s error handler when raised, pass `template`/`params` through `api.js`, and translate directly in `i18n.js` without `errorPattern` regex reverse-parsing.
   - Migrate parameterized errors incrementally (`settings.py` range/field errors, `files.py` shard errors, `presets.py` load errors), then delete `errorPattern` from `i18n.js` once unused.
-- [ ] **Shared installer plan schema check** (`tests/tools/installer_test.py`, `linux_launcher_test.py`, `windows_launcher_test.py`):
+- [x] **Shared installer plan schema check** (`tests/tools/installer_test.py`, `linux_launcher_test.py`, `windows_launcher_test.py`):
   - Add a shared `assert_valid_plan(plan, *, platform)` validator function checking required schema-1 keys (`schema`, `root`, `gufoPath`, `repository`, `branch`, `jobs`, `packages`, `missing`, `rock`, `xrt`) and documented platform-specific optional fields (`machine`, `space`, `vcpkg` on Windows; `requiresSudo`, `pkexecAvailable`, `systemPackages`, `packageManager` on Linux).
 - [ ] **Docs & backlog cleanup**:
   - Remove or archive `webui-setup-plan.md` from repo root (all tasks complete).

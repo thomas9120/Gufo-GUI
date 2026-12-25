@@ -10,6 +10,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+from tests.tools.installer_plan_schema import assert_valid_plan
 
 
 @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "Linux scripts require bash on POSIX")
@@ -37,6 +38,8 @@ PY
 export GUFO_INSTALLER_EVENTS=1
 [[ $(installer_phase build) == 'GUFO_EVENT {"schema":1,"phase":"build"}' ]] || fail 'Invalid event'
 ''', script="update.sh")
+        plan = json.loads((self.root / "plan & space.json").read_text(encoding="utf-8"))
+        assert_valid_plan(plan, platform="linux")
 
     def test_toolchain_preflight_requires_rust_and_accepts_custom_xrt(self):
         self.run_bash(f"test_root=$root; source {shlex.quote(str(ROOT / 'tools/linux/common.sh'))}; root=$test_root\n" + r'''
@@ -178,6 +181,8 @@ branch=$default_branch
 resolve_gufo_source "$other_repo" ''
 [[ $repository == "$other_repo" && $branch == main ]] || fail "Expected main after repo switch, got $repository ($branch)"
 ''', script="update.sh")
+        plan = json.loads((self.root / "fork-plan.json").read_text(encoding="utf-8"))
+        assert_valid_plan(plan, platform="linux")
 
     def test_clone_uses_official_main_and_preserves_existing_folders(self):
         self.run_bash(r'''

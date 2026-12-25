@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
+from tests.tools.installer_plan_schema import assert_valid_plan
 from tools.installer.core import (BRANCH, GUI_REPOSITORY, REPOSITORY, Installer, Options, Runner,
                                   describe_plan, github_repo_slug, is_official_repository, load_options,
                                   operation_lock, parse_event, save_options, validate_branch, validate_repository)
@@ -327,3 +328,54 @@ class InstallerTest(unittest.TestCase):
             with self.subTest(invalid_branch=branch):
                 with self.assertRaises(ValueError):
                     validate_branch(branch)
+
+    def test_shared_plan_schema_validator_checks_common_and_platform_fields(self):
+        windows_plan = {
+            "schema": 1,
+            "root": r"C:\Gufo-GUI",
+            "gufoPath": r"C:\Gufo-GUI\gufo",
+            "repository": REPOSITORY,
+            "branch": BRANCH,
+            "jobs": 4,
+            "machine": {"cpu": "AMD Ryzen AI Max+ 395", "os": "Windows 11", "build": 26100, "ramGiB": 128},
+            "space": [{"root": "C:\\", "freeGiB": 250.5}],
+            "packages": [{"name": "Git", "wingetId": "Git.Git", "version": "2.49.0", "path": "git.exe", "action": "reuse"}],
+            "rock": {"version": "10.0.0", "path": r"C:\rock", "action": "reuse"},
+            "xrt": {"version": "2.21.75", "path": r"C:\xrt", "action": "reuse"},
+            "vcpkg": {"path": r"C:\vcpkg", "action": "reuse"},
+            "missing": [],
+        }
+        linux_plan = {
+            "schema": 1,
+            "root": "/opt/Gufo-GUI",
+            "gufoPath": "/opt/Gufo-GUI/gufo",
+            "repository": REPOSITORY,
+            "branch": BRANCH,
+            "jobs": 8,
+            "packages": [{"name": "Git", "path": "/usr/bin/git", "action": "reuse"}],
+            "missing": [],
+            "rock": {"path": "/opt/rocm", "action": "reuse"},
+            "xrt": {"path": "/opt/xilinx/xrt/share/cmake/XRT", "action": "reuse"},
+            "requiresSudo": False,
+            "pkexecAvailable": True,
+            "systemPackages": [],
+            "packageManager": "apt-get",
+        }
+        assert_valid_plan(windows_plan, platform="windows")
+        assert_valid_plan(linux_plan, platform="linux")
+        self.assertIn("Install official Gufo (main)", describe_plan(windows_plan, "install"))
+        self.assertIn("Install official Gufo (main)", describe_plan(linux_plan, "install"))
+
+        with self.assertRaises(AssertionError):
+            assert_valid_plan(windows_plan, platform="linux")
+        with self.assertRaises(AssertionError):
+            assert_valid_plan(linux_plan, platform="windows")
+        for key in ("schema", "root", "gufoPath", "repository", "branch", "jobs", "packages", "missing", "rock", "xrt"):
+            trimmed = dict(linux_plan)
+            trimmed.pop(key)
+            with self.subTest(missing_key=key), self.assertRaises(AssertionError):
+                assert_valid_plan(trimmed, platform="linux")
+        with self.assertRaises(AssertionError):
+            assert_valid_plan(linux_plan | {"jobs": True}, platform="linux")
+        with self.assertRaises(AssertionError):
+            assert_valid_plan(windows_plan | {"vcpkg": {"path": "", "action": "invalid"}}, platform="windows")
