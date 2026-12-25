@@ -2,9 +2,9 @@ name: Installer checks
 
 on:
   push:
-    paths: ['tools/installer/**', 'tools/windows/**', 'tools/linux/**', 'tests/tools/*installer*', 'tests/tools/*launcher*', 'launch-gui.bat', 'launch-gui.sh', '.github/workflows/installer-tests.yml']
+    paths: ['tools/installer/**', 'tools/shared/**', 'tools/windows/**', 'tools/linux/**', 'tests/tools/*installer*', 'tests/tools/*launcher*', 'launch-gui.bat', 'launch-gui.sh', '.github/workflows/installer-tests.yml']
   pull_request:
-    paths: ['tools/installer/**', 'tools/windows/**', 'tools/linux/**', 'tests/tools/*installer*', 'tests/tools/*launcher*', 'launch-gui.bat', 'launch-gui.sh', '.github/workflows/installer-tests.yml']
+    paths: ['tools/installer/**', 'tools/shared/**', 'tools/windows/**', 'tools/linux/**', 'tests/tools/*installer*', 'tests/tools/*launcher*', 'launch-gui.bat', 'launch-gui.sh', '.github/workflows/installer-tests.yml']
 
 permissions:
   contents: read

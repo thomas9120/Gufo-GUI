@@ -13,11 +13,11 @@ import time
 import urllib.error
 import urllib.request
 
-from engine_props import fetch_props
-from settings import validate_adapter_scale
+from tools.gui.engine_props import fetch_props
+from tools.gui.settings import validate_adapter_scale
 
 if os.name == "nt":
-    from windows_job import WindowsJob
+    from tools.shared.windows_job import WindowsJob
 
 
 ADAPTER_REQUEST_TIMEOUT = 2.0

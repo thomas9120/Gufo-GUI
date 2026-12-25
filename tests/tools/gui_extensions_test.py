@@ -11,15 +11,14 @@ import threading
 import unittest
 from unittest.mock import Mock, patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/gui"))
-from command import build_command
-import extension_manager
-import extensions
-from files import browse_directory
-from launcher_process import ProcessManager
-from presets import export_presets, import_presets, load_document, new_document, resolved_settings, save_document
-from server import create_app
-from settings import DEFAULTS, validate_settings
+from tools.gui.command import build_command
+from tools.gui import extension_manager
+from tools.gui import extensions
+from tools.gui.files import browse_directory
+from tools.gui.launcher_process import ProcessManager
+from tools.gui.presets import export_presets, import_presets, load_document, new_document, resolved_settings, save_document
+from tools.gui.server import create_app
+from tools.gui.settings import DEFAULTS, validate_settings
 
 
 HY4_HELP = """Usage: gufo serve llm [OPTIONS]
@@ -156,7 +155,7 @@ class ExtensionsTest(unittest.TestCase):
                     return subprocess.CompletedProcess(cmd, 0, stdout=HY4_HELP, stderr="")
                 raise AssertionError(f"Unexpected command {cmd}")
 
-            with patch("extensions.subprocess.run", side_effect=fake_run) as mocked:
+            with patch("tools.gui.extensions.subprocess.run", side_effect=fake_run) as mocked:
                 info = extensions.inspect_executable(str(exe), store_dir=store)
                 self.assertTrue(info["available"])
                 self.assertEqual(info["api_version"], "0.3.29")
@@ -187,7 +186,7 @@ class ExtensionsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             exe = Path(directory) / "gufo.exe"
             exe.touch()
-            with patch("extensions.subprocess.run", side_effect=OSError("not executable")):
+            with patch("tools.gui.extensions.subprocess.run", side_effect=OSError("not executable")):
                 failed = extensions.inspect_executable(str(exe), store_dir=Path(directory) / "store")
             self.assertFalse(failed["available"])
             self.assertIn("Could not inspect", failed["error"])
@@ -197,7 +196,7 @@ class ExtensionsTest(unittest.TestCase):
             root = Path(directory)
             exe = root / ("gufo.exe" if os.name == "nt" else "gufo")
             exe.write_bytes(b"binary")
-            with patch("extensions.subprocess.run") as mocked:
+            with patch("tools.gui.extensions.subprocess.run") as mocked:
                 mocked.return_value = subprocess.CompletedProcess([], 0, stdout=json.dumps(HY4_DIAGNOSE), stderr="")
                 with patch.dict(os.environ, {"GUFO_SDK_DIR": ""}):
                     info = extensions.inspect_executable(str(exe), store_dir=root / "store", refresh=True)
@@ -467,7 +466,7 @@ class ExtensionsTest(unittest.TestCase):
                 ],
                 "draft_options": {"--dfly-model": {"provider": "hy4flash", "extension": "hy4flash", "mode": "dfly"}},
             }
-            with patch("server.inspect_executable", return_value=ext_info) as mocked:
+            with patch("tools.gui.server.inspect_executable", return_value=ext_info) as mocked:
                 app = create_app(root / "settings.json", manager, threading.Event())
                 client = app.test_client()
                 page = client.get("/")
@@ -635,8 +634,8 @@ class ExtensionsTest(unittest.TestCase):
             exe = Path(directory) / "gufo.exe"
             exe.touch()
             mgr = extension_manager.ExtensionJobManager()
-            with patch("extension_manager.build_extension_invocation") as build_inv, \
-                 patch("extension_manager.inspect_executable", return_value={"available": True, "options": []}):
+            with patch("tools.gui.extension_manager.build_extension_invocation") as build_inv, \
+                 patch("tools.gui.extension_manager.inspect_executable", return_value={"available": True, "options": []}):
                 build_inv.return_value = ([sys.executable, "-u", "-c", "print('building...'); print('done')"], dict(os.environ), Path(directory))
                 mgr.start(str(exe), "install", ["install", "lfm3"], target="lfm3")
                 for _ in range(100):
@@ -677,8 +676,8 @@ class ExtensionsTest(unittest.TestCase):
             ext_mgr.start.return_value = {"state": "running", "logs": []}
             ext_mgr.cancel.return_value = {"state": "cancelled", "logs": []}
 
-            with patch("server.inspect_executable", return_value={"available": True, "options": [], "extensions": [], "draft_options": {}}), \
-                 patch("server.list_catalog", return_value={"available": True, "extensions": [{"name": "lfm3", "newest": "0.4.0"}], "registry_error": ""}):
+            with patch("tools.gui.server.inspect_executable", return_value={"available": True, "options": [], "extensions": [], "draft_options": {}}), \
+                 patch("tools.gui.server.list_catalog", return_value={"available": True, "extensions": [{"name": "lfm3", "newest": "0.4.0"}], "registry_error": ""}):
                 app = create_app(root / "settings.json", manager, threading.Event(), extension_manager=ext_mgr)
                 client = app.test_client()
                 token = re.search(r'name="gufo-token" content="([^"]+)"', client.get("/").text)[1]

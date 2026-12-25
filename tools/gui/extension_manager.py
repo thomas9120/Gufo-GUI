@@ -11,11 +11,11 @@ import sys
 import threading
 import time
 
-from extensions import clear_cache, inspect_executable
-from settings import ROOT
+from tools.gui.extensions import clear_cache, inspect_executable
+from tools.gui.settings import ROOT
 
 if os.name == "nt":
-    from windows_job import WindowsJob
+    from tools.shared.windows_job import WindowsJob
 
 
 _CATALOG_TIMEOUT_SECONDS = 20

@@ -9,23 +9,27 @@ import secrets
 import shlex
 import signal
 import subprocess
+import sys
 import threading
 import webbrowser
 
 from flask import Flask, abort, jsonify, render_template, request, send_file
 from werkzeug.exceptions import HTTPException
 
-from command import build_command
-from extension_manager import ExtensionJobManager, list_catalog, parse_extension_source, validate_extension_name
-from extensions import clear_cache as clear_extensions_cache, inspect_executable
-from files import browse_directory
-from launcher_process import AdapterRequestError, ProcessManager
-from models import MODEL_FAMILIES, SPECULATIVE_MODES
-from presets import (change_preset, export_presets, find_preset, import_presets, load_document,
-                     new_document, resolved_settings, save_document)
-from settings import (ADAPTER_INACTIVE_FLAG, ADAPTER_KINDS, DEFAULTS, ROOT, html_bounds,
-                      settings_path, validate_adapter_scale, validate_settings)
-from setup_manager import RESTART_EXIT_CODE, SetupJobManager
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from tools.gui.command import build_command
+from tools.gui.extension_manager import ExtensionJobManager, list_catalog, parse_extension_source, validate_extension_name
+from tools.gui.extensions import clear_cache as clear_extensions_cache, inspect_executable
+from tools.gui.files import browse_directory
+from tools.gui.launcher_process import AdapterRequestError, ProcessManager
+from tools.gui.models import MODEL_FAMILIES, SPECULATIVE_MODES
+from tools.gui.presets import (change_preset, export_presets, find_preset, import_presets, load_document,
+                               new_document, resolved_settings, save_document)
+from tools.gui.settings import (ADAPTER_INACTIVE_FLAG, ADAPTER_KINDS, DEFAULTS, ROOT, html_bounds,
+                                settings_path, validate_adapter_scale, validate_settings)
+from tools.gui.setup_manager import RESTART_EXIT_CODE, SetupJobManager
 
 
 # A backup of 100 presets exceeds the small default request limit.

@@ -3,10 +3,15 @@
 import argparse
 import json
 import os
+from pathlib import Path
 import subprocess
 import sys
 
-from core import BRANCH, REPOSITORY, Installer, Runner, describe_plan, github_repo_slug, load_options, parse_event
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from tools.installer.core import (BRANCH, REPOSITORY, Installer, Runner, describe_plan,
+                                  github_repo_slug, load_options, parse_event)
 
 
 def parser():

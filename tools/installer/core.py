@@ -208,10 +208,9 @@ class Runner:
                 log.parent.mkdir(parents=True, exist_ok=True)
                 stream = log.open("a", encoding="utf-8")
             if os.name == "nt":
-                sys.path.insert(0, str(ROOT / "tools/gui"))
-                from windows_job import WindowsJob
+                from tools.shared.windows_job import WindowsJob
                 job = WindowsJob()
-                launch = [sys.executable, "-u", str(ROOT / "tools/installer/process_gate.py"), json.dumps(command)]
+                launch = [sys.executable, "-u", str(ROOT / "tools/shared/process_gate.py"), json.dumps(command)]
             else:
                 launch = command
             with self._mutex:

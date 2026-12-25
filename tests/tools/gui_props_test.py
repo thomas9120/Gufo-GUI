@@ -1,14 +1,11 @@
 """Props failures and older engines must not break launcher status."""
 
 from io import BytesIO
-from pathlib import Path
-import sys
 import unittest
 from unittest.mock import MagicMock, Mock
 import urllib.error
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/gui"))
-from engine_props import fetch_props
+from tools.gui.engine_props import fetch_props
 
 
 class PropsTest(unittest.TestCase):

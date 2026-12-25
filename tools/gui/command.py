@@ -2,9 +2,9 @@
 
 from pathlib import Path
 
-from files import check_gguf, check_model
-from models import MODEL_FAMILIES, SPECULATIVE_MODES
-from settings import ADAPTER_FLAGS, ADAPTER_INACTIVE_FLAG, ADAPTER_KINDS, FIELDS, validate_settings
+from tools.gui.files import check_gguf, check_model
+from tools.gui.models import MODEL_FAMILIES, SPECULATIVE_MODES
+from tools.gui.settings import ADAPTER_FLAGS, ADAPTER_INACTIVE_FLAG, ADAPTER_KINDS, FIELDS, validate_settings
 
 
 CLI_FIELDS = tuple((name, spec.cli_flag) for name, spec in FIELDS.items() if spec.cli_flag)

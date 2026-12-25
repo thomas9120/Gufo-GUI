@@ -3,16 +3,14 @@
 from copy import deepcopy
 import json
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/gui"))
-from command import build_command
-from presets import (change_preset, export_presets, import_presets, load_document, new_document,
-                     resolved_settings, save_document, validate_document)
-from settings import DEFAULTS
+from tools.gui.command import build_command
+from tools.gui.presets import (change_preset, export_presets, import_presets, load_document, new_document,
+                               resolved_settings, save_document, validate_document)
+from tools.gui.settings import DEFAULTS
 
 
 class PresetsTest(unittest.TestCase):
@@ -130,7 +128,7 @@ class PresetsTest(unittest.TestCase):
             save_document(path, document)
             before = path.read_bytes()
             changed = self.change(document, action="rename", id="default", name="Changed")
-            with patch("presets.os.replace", side_effect=OSError("disk error")), self.assertRaises(OSError):
+            with patch("tools.gui.presets.os.replace", side_effect=OSError("disk error")), self.assertRaises(OSError):
                 save_document(path, changed)
             self.assertEqual(path.read_bytes(), before)
             self.assertEqual(list(path.parent.glob("*.tmp")), [])

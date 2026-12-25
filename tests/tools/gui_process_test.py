@@ -11,8 +11,8 @@ import time
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/gui"))
-from launcher_process import ProcessManager, add_live_rates, parse_metrics
+ROOT = Path(__file__).resolve().parents[2]
+from tools.gui.launcher_process import ProcessManager, add_live_rates, parse_metrics
 
 # Windows venv python.exe is a redirector that spawns the real interpreter.
 # Exercise the same single-process ownership as gufo.exe, without that wrapper.
@@ -312,7 +312,7 @@ class ProcessTest(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "nt", "Windows Job Object lifetime")
     def test_failed_job_assignment_does_not_leave_a_child_running(self):
-        from windows_job import WindowsJob
+        from tools.shared.windows_job import WindowsJob
         children = []
 
         def fail_assignment(job, child):
@@ -331,7 +331,7 @@ class ProcessTest(unittest.TestCase):
     def test_owned_tree_exits_on_stop_and_abrupt_launcher_exit(self):
         import ctypes
         from ctypes import wintypes
-        from windows_job import kernel32
+        from tools.shared.windows_job import kernel32
 
         kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
         kernel32.OpenProcess.restype = wintypes.HANDLE
@@ -366,14 +366,14 @@ class ProcessTest(unittest.TestCase):
                     try:
                         if abrupt:
                             helper_code = (
-                                f"import pathlib, sys, time; sys.path.insert(0, {str(Path(__file__).resolve().parents[2] / 'tools/gui')!r})\n"
-                                "from launcher_process import ProcessManager\n"
+                                "import pathlib, time\n"
+                                "from tools.gui.launcher_process import ProcessManager\n"
                                 "manager = ProcessManager()\n"
                                 f"manager.start({[PYTHON, '-c', child_code]!r}, {unused_port()}, 'fixture')\n"
                                 f"pathlib.Path({str(gate)!r}).touch()\n"
                                 "time.sleep(60)\n"
                             )
-                            helper = subprocess.Popen([PYTHON, "-c", helper_code],
+                            helper = subprocess.Popen([PYTHON, "-c", helper_code], cwd=ROOT,
                                                       creationflags=subprocess.CREATE_NO_WINDOW)
                         else:
                             self.manager.start([PYTHON, "-c", child_code], unused_port(), "fixture")

@@ -42,7 +42,8 @@ main() {
   fi
 
   if (( update_gui )); then
-    local update_args=("$root/tools/installer/main.py" --action update-gui)
+    export PYTHONPATH="${root}${PYTHONPATH:+:$PYTHONPATH}"
+    local update_args=(-m tools.installer.main --action update-gui)
     if (( yes_flag )); then update_args+=(--yes); fi
     exec "$python" "${update_args[@]}"
   fi
@@ -78,7 +79,8 @@ main() {
   if (( prepare_only )); then exit 0; fi
 
   export GUFO_LAUNCHER_MANAGED=1
-  local arguments=("$root/tools/gui/server.py" --port "$port")
+  export PYTHONPATH="${root}${PYTHONPATH:+:$PYTHONPATH}"
+  local arguments=(-m tools.gui.server --port "$port")
   if [[ -n $config ]]; then arguments+=(--config "$config"); fi
   if (( no_browser )); then arguments+=(--no-browser); fi
   if (( open_setup && ! no_browser )); then arguments+=(--open-setup); fi

@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 import struct
 
-from models import MODEL_FAMILIES, REASONING_LEVELS, SPECULATIVE_MODES, validate_model_settings
+from tools.gui.models import MODEL_FAMILIES, REASONING_LEVELS, SPECULATIVE_MODES, validate_model_settings
 
 
 ROOT = Path(__file__).resolve().parents[2]

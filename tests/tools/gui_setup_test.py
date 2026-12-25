@@ -3,22 +3,19 @@
 import os
 from pathlib import Path
 import re
-import sys
 import tempfile
 import threading
 import time
 import unittest
 from unittest.mock import Mock, patch
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools/gui"))
-sys.path.insert(0, str(ROOT / "tools/installer"))
+from tools.gui.extension_manager import ExtensionJobManager
+from tools.gui.launcher_process import ProcessManager
+from tools.gui.server import create_app
+from tools.gui.setup_manager import SetupJobManager, parse_options_payload
+from tools.installer import core as installer_core
 
-import core as installer_core
-from extension_manager import ExtensionJobManager
-from launcher_process import ProcessManager
-from server import create_app
-from setup_manager import SetupJobManager, parse_options_payload
+ROOT = Path(__file__).resolve().parents[2]
 
 
 class FakeInstaller:

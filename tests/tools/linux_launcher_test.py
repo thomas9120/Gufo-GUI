@@ -409,6 +409,8 @@ parse_setup_args --extension-dir "$root/hy4-ext"
         (checkout / "tools/linux").mkdir(parents=True)
         (checkout / "tools/installer").mkdir(parents=True)
         (checkout / "tools/gui").mkdir(parents=True)
+        for pkg in ("tools", "tools/installer", "tools/gui"):
+            (checkout / pkg / "__init__.py").write_text("", encoding="utf-8")
         shutil.copy2(ROOT / "tools/linux/gui.sh", checkout / "tools/linux/gui.sh")
 
         # 1. --update-gui invokes stdlib tools/installer/main.py without touching build/gui-env.

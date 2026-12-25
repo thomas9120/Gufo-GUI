@@ -3,19 +3,17 @@
 import json
 import os
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/gui"))
-from presets import load_document, new_document, resolved_settings
-from settings import default_executable
+from tools.gui.presets import load_document, new_document, resolved_settings
+from tools.gui.settings import default_executable
 
 
 class LauncherPathsTest(unittest.TestCase):
     def test_default_custom_and_incomplete_setup(self):
-        with tempfile.TemporaryDirectory() as directory, patch("settings.ROOT", Path(directory)):
+        with tempfile.TemporaryDirectory() as directory, patch("tools.gui.settings.ROOT", Path(directory)):
             root = Path(directory)
             name, preset = ("gufo.exe", "windows-release") if os.name == "nt" else ("gufo", "release")
             self.assertEqual(default_executable(), str(root / "gufo/build" / preset / name))
@@ -34,7 +32,7 @@ class LauncherPathsTest(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "Linux setup state is ignored on Windows")
     def test_linux_setup_state_takes_precedence_on_posix(self):
-        with tempfile.TemporaryDirectory() as directory, patch("settings.ROOT", Path(directory)):
+        with tempfile.TemporaryDirectory() as directory, patch("tools.gui.settings.ROOT", Path(directory)):
             root = Path(directory)
             (root / "build").mkdir()
             (root / "build/windows-setup.json").write_text(json.dumps({"GufoPath": str(root / "windows")}))

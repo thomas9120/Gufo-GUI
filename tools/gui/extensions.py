@@ -7,7 +7,7 @@ import re
 import subprocess
 import threading
 
-from settings import ADAPTER_FLAGS, CORE_CLI_FLAGS, PROVIDER_OPTION_NAME
+from tools.gui.settings import ADAPTER_FLAGS, CORE_CLI_FLAGS, PROVIDER_OPTION_NAME
 
 
 _INSPECT_TIMEOUT_SECONDS = 5
