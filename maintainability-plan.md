@@ -252,7 +252,7 @@ shellcheck -x -P tools/linux -S warning launch-gui.sh tools/linux/*.sh
 
 Each sub-item is independent and can be tackled whenever touching that area:
 
-- [ ] **Parameterized backend i18n errors** (`settings.py`, `files.py`, `presets.py`, `server.py`, `api.js`, `i18n.js`):
+- [x] **Parameterized backend i18n errors** (`settings.py`, `files.py`, `presets.py`, `server.py`, `api.js`, `i18n.js`):
   - Define a lightweight `LocalizedError(ValueError)` carrying `(template, params)` (whose `str()` formats the English message so all existing Python callers and tests still see the exact English string).
   - Return `{error, template, params}` from `server.py`'s error handler when raised, pass `template`/`params` through `api.js`, and translate directly in `i18n.js` without `errorPattern` regex reverse-parsing.
   - Migrate parameterized errors incrementally (`settings.py` range/field errors, `files.py` shard errors, `presets.py` load errors), then delete `errorPattern` from `i18n.js` once unused.

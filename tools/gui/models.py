@@ -1,5 +1,7 @@
 """Curated UI families, not a claim of compatibility with a selected artifact."""
 
+from tools.gui.errors import LocalizedError
+
 REASONING_LEVELS = ("auto", "minimal", "low", "medium", "high", "xhigh", "max")
 SPECULATIVE_MODES = {
     "off": {"label": "Off", "file_field": None},
@@ -137,6 +139,10 @@ MODEL_FAMILIES = {
 def validate_model_settings(settings):
     family = MODEL_FAMILIES[settings["model_family"]]
     if settings["speculative"] not in family["speculative"]:
-        raise ValueError(f"{family['label']} does not support {settings['speculative']} speculative decoding.")
+        raise LocalizedError(
+            "{name} does not support {mode} speculative decoding.",
+            name=family["label"],
+            mode=settings["speculative"],
+        )
     if settings["reasoning_effort"] not in family["reasoning_effort"]:
-        raise ValueError(f"Unsupported reasoning level for {family['label']}.")
+        raise LocalizedError("Unsupported reasoning level for {name}.", name=family["label"])

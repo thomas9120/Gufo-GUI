@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import re
 
+from tools.gui.errors import LocalizedError
+
 
 SHARD = re.compile(r"^(.*)-(\d{5})-of-(\d{5})\.gguf$", re.IGNORECASE)
 SAFETENSORS_SHARD = re.compile(r"^(.*)-(\d{5})-of-(\d{5})\.safetensors$", re.IGNORECASE)
@@ -14,34 +16,34 @@ SAFETENSORS_SHARD = re.compile(r"^(.*)-(\d{5})-of-(\d{5})\.safetensors$", re.IGN
 def check_gguf(value, label, *, sharded=False):
     path = Path(value)
     if not value or not path.is_file() or path.suffix.lower() != ".gguf":
-        raise ValueError(f"{label}: select an existing GGUF file.")
+        raise LocalizedError("{label}: select an existing GGUF file.", label=label)
     with path.open("rb") as stream:
         if stream.read(4) != b"GGUF":
-            raise ValueError(f"{label}: the file does not have a GGUF header.")
+            raise LocalizedError("{label}: the file does not have a GGUF header.", label=label)
     match = SHARD.match(path.name)
     if match and sharded:
         prefix, index, count = match.groups()
         if int(index) != 1 or not 1 <= int(count) <= 99999:
-            raise ValueError(f"{label}: select the first shard (-00001-of-...).")
+            raise LocalizedError("{label}: select the first shard (-00001-of-...).", label=label)
         for number in range(1, int(count) + 1):
             sibling = path.with_name(f"{prefix}-{number:05d}-of-{count}{path.suffix}")
             if not sibling.is_file():
-                raise ValueError(f"{label}: missing shard {sibling.name}.")
+                raise LocalizedError("{label}: missing shard {name}.", label=label, name=sibling.name)
 
 
 def check_safetensors_directory(value, label):
     """Check the metadata and shard presence of a Hugging Face checkpoint folder."""
     path = Path(value)
-    requirement = f"{label}: select a checkpoint folder containing config.json and safetensors weights."
+    requirement = "{label}: select a checkpoint folder containing config.json and safetensors weights."
     config_path = path / "config.json"
     if not config_path.is_file():
-        raise ValueError(requirement)
+        raise LocalizedError(requirement, label=label)
     try:
         config = json.loads(config_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        raise ValueError(f"{label}: invalid config.json.") from None
+        raise LocalizedError("{label}: invalid config.json.", label=label) from None
     if not isinstance(config, dict):
-        raise ValueError(f"{label}: invalid config.json.")
+        raise LocalizedError("{label}: invalid config.json.", label=label)
 
     index_path = path / "model.safetensors.index.json"
     shard_names = set()
@@ -49,21 +51,21 @@ def check_safetensors_directory(value, label):
         try:
             index = json.loads(index_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            raise ValueError(f"{label}: invalid model.safetensors.index.json.") from None
+            raise LocalizedError("{label}: invalid model.safetensors.index.json.", label=label) from None
         weight_map = index.get("weight_map") if isinstance(index, dict) else None
         if not isinstance(weight_map, dict) or not weight_map:
-            raise ValueError(f"{label}: invalid model.safetensors.index.json.")
+            raise LocalizedError("{label}: invalid model.safetensors.index.json.", label=label)
         for shard in weight_map.values():
             if (not isinstance(shard, str) or not shard.lower().endswith(".safetensors")
                     or "\x00" in shard or Path(shard).name != shard or "/" in shard or "\\" in shard):
-                raise ValueError(f"{label}: invalid safetensors shard name in the index.")
+                raise LocalizedError("{label}: invalid safetensors shard name in the index.", label=label)
             shard_names.add(shard)
     else:
         try:
             present = [child.name for child in path.iterdir()
                        if child.is_file() and child.suffix.lower() == ".safetensors"]
         except OSError:
-            raise ValueError(requirement) from None
+            raise LocalizedError(requirement, label=label) from None
         for name in present:
             shard_names.add(name)
             match = SAFETENSORS_SHARD.match(name)
@@ -74,10 +76,10 @@ def check_safetensors_directory(value, label):
                     shard_names.update(f"{prefix}-{number:05d}-of-{count}{suffix}"
                                        for number in range(1, int(count) + 1))
     if not shard_names:
-        raise ValueError(requirement)
+        raise LocalizedError(requirement, label=label)
     for name in sorted(shard_names):
         if not (path / name).is_file():
-            raise ValueError(f"{label}: missing safetensors shard {name}.")
+            raise LocalizedError("{label}: missing safetensors shard {name}.", label=label, name=name)
 
 
 def check_model(value, label, *, sharded=False, allow_safetensors=False):
@@ -88,9 +90,15 @@ def check_model(value, label, *, sharded=False, allow_safetensors=False):
             check_safetensors_directory(path, label)
             return
         if value and path.is_file() and path.suffix.lower() == ".safetensors":
-            raise ValueError(f"{label}: select the safetensors checkpoint folder, not an individual shard.")
+            raise LocalizedError(
+                "{label}: select the safetensors checkpoint folder, not an individual shard.",
+                label=label,
+            )
         if not value or not path.is_file() or path.suffix.lower() != ".gguf":
-            raise ValueError(f"{label}: select an existing GGUF file or safetensors checkpoint folder.")
+            raise LocalizedError(
+                "{label}: select an existing GGUF file or safetensors checkpoint folder.",
+                label=label,
+            )
     check_gguf(value, label, sharded=sharded)
 
 

@@ -241,6 +241,26 @@ class GuiContractsTest(unittest.TestCase):
                         mutators.append(f"{rel}:{node.lineno}")
         self.assertEqual(mutators, [], f"Unexpected sys.path access in: {mutators}")
 
+    def test_localized_error_templates_exist_in_zh_cn(self):
+        zh_text = (ROOT / "tools/gui/static/locales/zh-CN.js").read_text(encoding="utf-8")
+        zh_keys = {
+            m.group(1).replace('\\"', '"')
+            for m in re.finditer(r'^\s*"((?:\\.|[^"\\])*)"\s*:', zh_text, re.MULTILINE)
+        }
+        templates = []
+        for path in sorted((ROOT / "tools/gui").glob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            rel = path.relative_to(ROOT).as_posix()
+            for node in ast.walk(tree):
+                if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                        and node.func.id in ("LocalizedError", "localized") and node.args):
+                    first = node.args[0]
+                    if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                        templates.append((f"{rel}:{node.lineno}", first.value))
+        self.assertGreaterEqual(len(templates), 30)
+        missing = [f"{loc}: {tmpl!r}" for loc, tmpl in templates if tmpl not in zh_keys]
+        self.assertEqual(missing, [], "LocalizedError templates missing from zh-CN.js:\n" + "\n".join(missing))
+
 
 if __name__ == "__main__":
     unittest.main()

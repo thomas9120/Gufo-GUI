@@ -1,4 +1,4 @@
-import { text, rawText } from "./i18n.js";
+import { text, rawText, errorDetail } from "./i18n.js";
 import { $, api } from "./api.js";
 import { createPoller } from "./poller.js";
 import { renderMetrics } from "./runtime-metrics.js";
@@ -25,12 +25,14 @@ export function createRuntime(onChange, adapters = null) {
     const host = $("host").value.trim() || "127.0.0.1";
     rawText($("api-url"), state.base_url || `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${$("port").value || 8080}/v1`);
     text($("active-model"), state.model_name ? "Model: {name}" : "", { name: state.model_name });
-    text($("runtime-note"), state.error || ({
+    const noteKey = state.error_i18n?.template || state.error || ({
       stopped: "Start Gufo to connect your OpenAI-compatible client.",
       loading: "Loading weights. This can take a few minutes; the process log shows progress.",
       ready: "Ready for requests · PID {pid}. Closing this tab keeps Gufo running.",
       stopping: "Stopping Gufo and releasing its GPU memory…",
-    }[state.state] || "Check the process log."), { pid: state.pid });
+    }[state.state] || "Check the process log.");
+    const noteValues = state.error_i18n?.template ? (state.error_i18n.params || {}) : { pid: state.pid };
+    text($("runtime-note"), noteKey, noteValues);
     if (state.state === "failed") $("logs-details").open = true;
     const output = state.logs.join("\n") || "No process output yet.";
     if ($("logs").textContent !== output) {
@@ -55,7 +57,7 @@ export function createRuntime(onChange, adapters = null) {
       renderIdentity(runtime);
       adapters?.onStatus(runtime);
       $("status").className = "status failed";
-      text($("runtime-note"), "Cannot reach the launcher. {detail}", { detail: error.message });
+      text($("runtime-note"), "Cannot reach the launcher. {detail}", { detail: errorDetail(error) });
       return true;
     },
   });

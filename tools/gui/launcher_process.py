@@ -13,6 +13,7 @@ import urllib.error
 import urllib.request
 
 from tools.gui.engine_props import fetch_props
+from tools.gui.errors import LocalizedError, LocalizedText, localized
 from tools.gui.settings import validate_adapter_scale
 from tools.shared.process_tree import ProcessTree
 
@@ -25,10 +26,20 @@ ADAPTER_ERROR_READ_LIMIT = 16384
 class AdapterRequestError(Exception):
     """An adapter status/update failure with the HTTP status the launcher should return."""
 
-    def __init__(self, message, status=502):
+    def __init__(self, message, status=502, *, i18n=None):
+        if isinstance(message, LocalizedText):
+            i18n = message.to_dict()
+            message = str(message)
+        elif isinstance(message, LocalizedError):
+            i18n = message.to_i18n()
+            message = str(message)
         super().__init__(message)
         self.message = str(message)
         self.status = status
+        self.i18n = i18n
+
+    def to_payload(self):
+        return {"error": self.message, **self.i18n} if self.i18n else {"error": self.message}
 
 
 def parse_metrics(text):
@@ -114,8 +125,11 @@ def _adapter_request(request):
             raise AdapterRequestError("Active text adapters are not available on this Gufo build.", 404) from None
         if writing and status == 400:
             raise AdapterRequestError(detail or "Gufo rejected the adapter scales.", 400) from None
-        operation = "update" if writing else "list"
-        raise AdapterRequestError(detail or f"Gufo could not {operation} text adapters (HTTP {status}).") from None
+        if detail:
+            raise AdapterRequestError(detail) from None
+        template = ("Gufo could not update text adapters (HTTP {status})." if writing
+                    else "Gufo could not list text adapters (HTTP {status}).")
+        raise AdapterRequestError(localized(template, status=status)) from None
     except (OSError, HTTPException) as error:
         if _is_timeout(error):
             message = ("Gufo did not respond while updating text adapter scales." if writing
@@ -154,7 +168,10 @@ def normalize_lora_listing(payload):
         try:
             scale = validate_adapter_scale(item["scale"], "Adapter scale")
         except ValueError as exc:
-            raise AdapterRequestError(f"Gufo returned an invalid text adapter scale: {exc}") from None
+            detail = exc.to_localized() if isinstance(exc, LocalizedError) else str(exc)
+            raise AdapterRequestError(
+                localized("Gufo returned an invalid text adapter scale: {detail}", detail=detail)
+            ) from None
         row = {"id": ident, "path": path, "scale": scale}
         if "steering" in item:
             steering = item.get("steering")
@@ -186,6 +203,7 @@ class ProcessManager:
         self.tree = None
         self.state = "stopped"
         self.error = ""
+        self.error_i18n = None
         self.exit_code = None
         self.logs = deque(maxlen=300)
         self.command = []
@@ -201,7 +219,8 @@ class ProcessManager:
 
     def snapshot(self):
         with self.lock:
-            return {"state": self.state, "error": self.error, "exit_code": self.exit_code,
+            return {"state": self.state, "error": self.error, "error_i18n": self.error_i18n,
+                    "exit_code": self.exit_code,
                     "metrics": self.metrics if self.state == "ready" else None,
                     "props": self.props if self.state == "ready" else None,
                     "logs": list(self.logs), "command": list(self.command),
@@ -222,14 +241,14 @@ class ProcessManager:
                 try:
                     probe.bind((host, port))
                 except OSError as exc:
-                    raise ValueError(f"Port {port} is unavailable or already in use.") from exc
+                    raise LocalizedError("Port {port} is unavailable or already in use.", port=port) from exc
             try:
                 connection = socket.create_connection((connect_host, port), timeout=0.25)
             except OSError:
                 pass
             else:
                 connection.close()
-                raise ValueError(f"Port {port} is already in use. Choose another port.")
+                raise LocalizedError("Port {port} is already in use. Choose another port.", port=port)
             self.logs.clear()
             self.metrics = None
             self.props = None
@@ -237,6 +256,7 @@ class ProcessManager:
             self.base_url = f"http://{connect_host}:{port}/v1"
             self.model_name = model_name
             self.error = ""
+            self.error_i18n = None
             self.exit_code = None
             self.started_at = time.monotonic()
             self.process = None  # Retire any observer from an earlier exited child.
@@ -249,9 +269,11 @@ class ProcessManager:
                     no_window=True, new_session=False, use_gate=False,
                 )
             except OSError as exc:
+                err = LocalizedError("Could not launch Gufo: {detail}", detail=str(exc))
                 self.state = "failed"
-                self.error = f"Could not launch Gufo: {exc}"
-                raise ValueError(self.error) from exc
+                self.error = str(err)
+                self.error_i18n = err.to_i18n()
+                raise err from exc
             self.tree = tree
             self.process = tree.process
             self.state = "loading"
@@ -356,8 +378,13 @@ class ProcessManager:
                 if self.state == "stopping":
                     self.state = "stopped"
                 elif self.state != "stopped":
+                    err = localized(
+                        "Gufo exited with code {code}. Check the process log below.",
+                        code=child.returncode,
+                    )
                     self.state = "failed"
-                    self.error = f"Gufo exited with code {child.returncode}. Check the process log below."
+                    self.error = str(err)
+                    self.error_i18n = err.to_dict()
 
     def stop(self):
         # Serialize ownership changes without blocking output draining/status
@@ -368,16 +395,20 @@ class ProcessManager:
                 child = self.process
                 self.state = "stopping"
             error = ""
+            error_i18n = None
             try:
                 if tree is not None:
                     tree.terminate(grace_seconds=8.0, kill_timeout=5.0)
                     tree.close()
             except (OSError, subprocess.TimeoutExpired) as exc:
-                error = f"Gufo could not be stopped; try Stop again. {exc}"
+                err = localized("Gufo could not be stopped; try Stop again. {detail}", detail=str(exc))
+                error = str(err)
+                error_i18n = err.to_dict()
             with self.lock:
                 if self.tree is tree and not error:
                     self.tree = None
                 self.state = "failed" if error else "stopped"
                 self.error = error
+                self.error_i18n = error_i18n
                 self.exit_code = child.poll() if child is not None else None
             return self.snapshot()

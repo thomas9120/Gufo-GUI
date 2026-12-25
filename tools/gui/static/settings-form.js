@@ -3,6 +3,12 @@ import { $ } from "./api.js";
 import { createAdapterRows } from "./adapter-rows.js";
 import { createProviderOptions } from "./provider-options.js";
 
+const ADAPTER_FIELD_TEMPLATES = {
+  path: "Text adapter #{index} path",
+  scale: "Text adapter #{index} scale",
+  kind: "Text adapter #{index} kind",
+};
+
 function sameValue(left, right) {
   if (left === right) return true;
   if (typeof left === "number" && typeof right === "number") {
@@ -255,7 +261,10 @@ export function createSettingsForm(initial, families, modes, onEdit, initialExte
     let field;
     if (row) {
       const index = adapterRows.rowIndex(row);
-      field = `Text adapter #${index} ${input.dataset.adapterField || "value"}`;
+      field = {
+        template: ADAPTER_FIELD_TEMPLATES[input.dataset.adapterField] || "Text adapter #{index} value",
+        params: { index },
+      };
     } else {
       field = input.dataset.providerOption
         || label?.dataset.i18n || label?.querySelector("[data-i18n]")?.dataset.i18n || input.id;

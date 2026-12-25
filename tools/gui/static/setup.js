@@ -1,4 +1,4 @@
-import { text, rawText, t } from "./i18n.js";
+import { text, rawText, t, errorTemplate, errorParams } from "./i18n.js";
 import { $, api } from "./api.js";
 import { ask } from "./dialogs.js";
 import { createPoller, JOB_STATUS_BADGES } from "./poller.js";
@@ -29,7 +29,7 @@ export function createSetupView({
       return ["planning", "running"].includes(jobState.state);
     },
     onError(error) {
-      if (jobState.state !== "restarting") showNotice(error.message, false);
+      if (jobState.state !== "restarting") showNotice(errorTemplate(error), false, errorParams(error));
       return false;
     },
   });
@@ -317,7 +317,7 @@ export function createSetupView({
         renderJob(full, { append: lastJobId === full.id });
       }
     } catch (error) {
-      showNotice(error.message, false);
+      showNotice(errorTemplate(error), false, errorParams(error));
     }
   }
 
@@ -340,7 +340,7 @@ export function createSetupView({
         text($("setup-log-content"), "No installer logs yet.");
       }
     } catch (error) {
-      showNotice(error.message, false);
+      showNotice(errorTemplate(error), false, errorParams(error));
     }
   }
 
@@ -356,7 +356,7 @@ export function createSetupView({
       const snapshot = await api("setup/plan", payload);
       renderJob(snapshot, { append: false });
     } catch (error) {
-      showNotice(error.message, false);
+      showNotice(errorTemplate(error), false, errorParams(error));
     }
   }
 
@@ -375,7 +375,7 @@ export function createSetupView({
       const snapshot = await api("setup/execute", { action, confirmed: true, elevation });
       renderJob(snapshot, { append: false });
     } catch (error) {
-      showNotice(error.message, false);
+      showNotice(errorTemplate(error), false, errorParams(error));
     }
   }
 
@@ -387,7 +387,7 @@ export function createSetupView({
       const snapshot = await api("setup/cancel", {});
       renderJob(snapshot, { append: true });
     } catch (error) {
-      showNotice(error.message, false);
+      showNotice(errorTemplate(error), false, errorParams(error));
     }
   }
 
@@ -414,7 +414,7 @@ export function createSetupView({
         });
       }
     } catch (error) {
-      showNotice(error.message, false);
+      showNotice(errorTemplate(error), false, errorParams(error));
     } finally {
       checkingGuiUpdate = false;
       syncButtons();
@@ -478,7 +478,7 @@ export function createSetupView({
       populateOptionsForm(data.options || {}, Boolean(data.platform?.windows));
       showNotice("Setup settings saved. Saved launcher presets are unchanged.", true);
     } catch (error) {
-      showNotice(error.message, false);
+      showNotice(errorTemplate(error), false, errorParams(error));
     }
   });
 

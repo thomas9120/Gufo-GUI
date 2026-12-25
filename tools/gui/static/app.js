@@ -1,4 +1,4 @@
-import { text, rawText, t, initLanguage } from "./i18n.js";
+import { text, rawText, t, initLanguage, errorTemplate, errorParams, errorDetail } from "./i18n.js";
 import { $, api, notice } from "./api.js";
 import { createSettingsForm, sameSettings } from "./settings-form.js";
 import { createPresets } from "./presets.js";
@@ -103,7 +103,7 @@ async function preview(version) {
     const result = await api("preview", form.values());
     if (version === previewVersion) rawText($("command"), result.command);
   } catch (error) {
-    if (version === previewVersion) text($("command"), error.message);
+    if (version === previewVersion) text($("command"), errorTemplate(error), errorParams(error));
   }
 }
 
@@ -120,7 +120,7 @@ async function inspectExtensions(executable, refresh = false) {
     const pv = ++previewVersion;
     preview(pv);
   } catch (error) {
-    if (version === extensionsVersion && refresh) notice(error.message);
+    if (version === extensionsVersion && refresh) notice(errorTemplate(error), false, errorParams(error));
   }
 }
 
@@ -145,7 +145,7 @@ async function action(callback) {
   const focused = document.activeElement;
   busy = true; updateControls(); notice("");
   try { return await callback(); }
-  catch (error) { notice(error.message, false, error.i18nValues); }
+  catch (error) { notice(errorTemplate(error), false, errorParams(error)); }
   finally {
     busy = false; updateControls();
     if ((!document.activeElement || document.activeElement === document.body) && focused?.isConnected) {
@@ -253,9 +253,13 @@ updateControls();
     initFilePicker(result.home);
     text($("settings-location"), "Settings · {path}", { path: result.path });
     edited();
-    if (result.warning) notice("{detail} Defaults are shown; your saved file has not been changed.", false, { detail: result.warning });
+    if (result.warning) {
+      notice("{detail} Defaults are shown; your saved file has not been changed.", false, {
+        detail: result.warning_i18n || result.warning,
+      });
+    }
     const params = new URLSearchParams(window.location.search);
     if (params.get("view") === "setup") setView("setup");
     runtime.poll();
-  } catch (error) { notice("Could not load settings. {detail}", false, { detail: error.message }); }
+  } catch (error) { notice("Could not load settings. {detail}", false, { detail: errorDetail(error) }); }
 })();

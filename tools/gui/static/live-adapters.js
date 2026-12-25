@@ -1,4 +1,4 @@
-import { text, t } from "./i18n.js";
+import { text, t, errorDetail } from "./i18n.js";
 import { $, api, notice } from "./api.js";
 import { ask } from "./dialogs.js";
 import { adapterKinds, hasAdapterFiles } from "./adapter-options.js";
@@ -148,7 +148,9 @@ export function createLiveAdapters({ action }) {
     const current = currentRowsFromDom();
     for (const row of current) {
       if (!Number.isFinite(row.scale)) {
-        throw failure("{field}: enter a number.", { field: `Adapter #${row.id} scale` });
+        throw failure("{field}: enter a number.", {
+          field: { template: "Adapter #{index} scale", params: { index: row.id } },
+        });
       }
     }
     return current.map(({ id, scale }) => ({ id, scale }));
@@ -183,7 +185,9 @@ export function createLiveAdapters({ action }) {
       if (error.invalid) {
         setStatus("Gufo returned an invalid active adapter list.");
       } else {
-        setStatus("Could not load active adapters: {detail}. Use Refresh to try again.", { detail: error.message });
+        setStatus("Could not load active adapters: {detail}. Use Refresh to try again.", {
+          detail: errorDetail(error),
+        });
       }
       renderControls();
       if (notify) throw error;
@@ -241,7 +245,7 @@ export function createLiveAdapters({ action }) {
     const reloaded = await fetchAdapters(pid);
     if (stale(requestEpoch, pid) || reloaded.stale) return { ok: false, stale: true };
     if (reloaded.ok) return reloaded;
-    const detail = reloaded.error?.message || "";
+    const detail = errorDetail(reloaded.error);
     const key = "Scales applied, but the active adapter list could not be refreshed: {detail}. Use Refresh to try again.";
     setStatus(key, { detail });
     renderControls();

@@ -65,14 +65,126 @@ test("translations preserve placeholders and unknown source messages", async (t)
     assert.equal(translate(message), message);
 });
 
-test("Chinese launcher warnings translate saved settings and complete adapter errors", async (t) => {
+test("Chinese launcher warnings translate structured templates and nested adapter errors", async (t) => {
   const env = await setup(t, "zh-CN");
-  const { t: translate } = await env.use("i18n.js");
-  assert.equal(translate("Text adapter #12 scale: enter a finite 32-bit float."),
-    "文本适配器 #12 缩放：请输入 32 位有限浮点数。");
-  assert.equal(translate("Text adapter #0 path: enter a file path."), "文本适配器 #0 路径：请输入文件路径。");
-  assert.equal(translate("Text adapter #1: invalid adapter entry."), "文本适配器 #1：适配器条目无效。");
-  assert.equal(translate("Cannot read saved settings at C:/config.json: broken"), "无法读取配置文件 C:/config.json：broken");
+  const { t: translate, setLanguage } = await env.use("i18n.js");
+  assert.equal(
+    translate("{field}: enter a finite 32-bit float.", {
+      field: { template: "Text adapter #{index} scale", params: { index: 12 } },
+    }),
+    "文本适配器 #12 缩放：请输入 32 位有限浮点数。",
+  );
+  assert.equal(
+    translate("{field}: enter a file path.", {
+      field: { template: "Text adapter #{index} path", params: { index: 0 } },
+    }),
+    "文本适配器 #0 路径：请输入文件路径。",
+  );
+  assert.equal(
+    translate("{label}: invalid adapter entry.", {
+      label: { template: "Text adapter #{index}", params: { index: 1 } },
+    }),
+    "文本适配器 #1：适配器条目无效。",
+  );
+  assert.equal(
+    translate("Cannot read saved settings at {path}: {detail}", {
+      path: "C:/config.json",
+      detail: { template: "Keep between 1 and {count} presets.", params: { count: 100 } },
+    }),
+    "无法读取配置文件 C:/config.json：请保留 1 到 100 个预设。",
+  );
+  setLanguage("en");
+  assert.equal(
+    translate("Cannot read saved settings at {path}: {detail}", {
+      path: "C:/config.json",
+      detail: { template: "Keep between 1 and {count} presets.", params: { count: 100 } },
+    }),
+    "Cannot read saved settings at C:/config.json: Keep between 1 and 100 presets.",
+  );
+});
+
+test("structured backend error payloads propagate through api.js and switch languages live", async (t) => {
+  const env = await setup(t, "zh-CN");
+  const { setLanguage } = await env.use("i18n.js");
+  const settingsPayload = {
+    ...structuredClone(env.initial),
+    warning: "Cannot read saved settings at C:/config.json: Keep between 1 and 100 presets.",
+    warning_i18n: {
+      template: "Cannot read saved settings at {path}: {detail}",
+      params: {
+        path: "C:/config.json",
+        detail: { template: "Keep between 1 and {count} presets.", params: { count: 100 } },
+      },
+    },
+  };
+  let startMode = "port";
+  env.window.fetch = async (url) => {
+    if (url === "/api/settings") return { ok: true, json: async () => settingsPayload };
+    if (url === "/api/status") {
+      return {
+        ok: true,
+        json: async () => ({
+          state: "failed",
+          logs: [],
+          pid: null,
+          error: "Gufo exited with code 7. Check the process log below.",
+          error_i18n: {
+            template: "Gufo exited with code {code}. Check the process log below.",
+            params: { code: 7 },
+          },
+        }),
+      };
+    }
+    if (url === "/api/preview") {
+      return {
+        ok: false,
+        status: 400,
+        json: async () => ({
+          error: "context: enter a whole number from 0 to 99.",
+          template: "{field}: enter a whole number from {low} to {high}.",
+          params: { field: "context", low: 0, high: 99 },
+        }),
+      };
+    }
+    if (url === "/api/start") {
+      if (startMode === "plain500") return { ok: false, status: 502, json: async () => { throw new Error("html"); } };
+      return {
+        ok: false,
+        status: 400,
+        json: async () => ({
+          error: "Port 8080 is already in use. Choose another port.",
+          template: "Port {port} is already in use. Choose another port.",
+          params: { port: 8080 },
+        }),
+      };
+    }
+    assert.fail(`Unexpected request ${url}`);
+  };
+  await env.use("app.js");
+  await tick();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+
+  assert.equal(
+    env.$("notice").textContent,
+    "无法读取配置文件 C:/config.json：请保留 1 到 100 个预设。 当前显示默认设置，原配置文件未被修改。",
+  );
+  assert.equal(env.$("runtime-note").textContent, "Gufo 已退出，退出码为 7，请查看下方进程日志。");
+  assert.equal(env.$("command").textContent, "上下文长度：请输入 0 到 99 之间的整数。");
+
+  env.$("start-button").click();
+  await tick();
+  assert.equal(env.$("notice").textContent, "端口 8080 已被占用，请选择其他端口。");
+
+  setLanguage("en");
+  assert.equal(env.$("notice").textContent, "Port 8080 is already in use. Choose another port.");
+  assert.equal(env.$("runtime-note").textContent, "Gufo exited with code 7. Check the process log below.");
+  assert.equal(env.$("command").textContent, "context: enter a whole number from 0 to 99.");
+
+  startMode = "plain500";
+  setLanguage("zh-CN");
+  env.$("start-button").click();
+  await tick();
+  assert.equal(env.$("notice").textContent, "请求失败（502）");
 });
 
 test("theme button labels follow both theme and language changes", async (t) => {
@@ -157,9 +269,12 @@ test("Chinese errors, running state, and metrics retain data across language cha
   const { t: translate, initLanguage, setLanguage } = await env.use("i18n.js");
   const { createRuntime } = await env.use("runtime.js");
   initLanguage();
-  assert.equal(translate("context: enter a whole number from 0 to 99."), "上下文长度：请输入 0 到 99 之间的整数。");
-  assert.equal(translate("Port 8080 is already in use. Choose another port."), "端口 8080 已被占用，请选择其他端口。");
-  assert.equal(translate("Model: select an existing GGUF file."), "主模型：请选择实际存在的 GGUF 文件。");
+  assert.equal(translate("{field}: enter a whole number from {low} to {high}.", { field: "context", low: 0, high: 99 }),
+    "上下文长度：请输入 0 到 99 之间的整数。");
+  assert.equal(translate("Port {port} is already in use. Choose another port.", { port: 8080 }),
+    "端口 8080 已被占用，请选择其他端口。");
+  assert.equal(translate("{label}: select an existing GGUF file.", { label: "Model" }),
+    "主模型：请选择实际存在的 GGUF 文件。");
   assert.equal(translate("Unrecognized engine message: untouched"), "Unrecognized engine message: untouched");
   const runtime = createRuntime(() => {});
   runtime.render({ state: "ready", pid: 123, logs: ["raw engine log"], model_name: "中文-model",
@@ -466,10 +581,12 @@ test("generic family selects safetensors checkpoint folders without changing GGU
   assert.equal(env.window.document.querySelector('[data-browse="model"]').getAttribute("aria-label"), "选择主模型或检查点目录");
   assert.equal(env.$("dflash_model").placeholder, "匹配的 DFlash2 草稿模型 GGUF 文件或检查点目录");
   assert.equal(env.$("speculative-hint").textContent, "请选择与主模型匹配的草稿文件或检查点目录。");
-  assert.equal(translate("Model: invalid config.json."), "主模型：config.json 无效。");
-  assert.equal(translate("DFlash2 draft: missing safetensors shard model-00002-of-00002.safetensors."),
-    "DFlash2 草稿模型：缺少 safetensors 分片 model-00002-of-00002.safetensors。");
-  assert.equal(translate("Model: invalid safetensors shard name in the index."), "主模型：索引中的 safetensors 分片名称无效。");
+  assert.equal(translate("{label}: invalid config.json.", { label: "Model" }), "主模型：config.json 无效。");
+  assert.equal(translate("{label}: missing safetensors shard {name}.", {
+    label: "DFlash2 draft", name: "model-00002-of-00002.safetensors",
+  }), "DFlash2 草稿模型：缺少 safetensors 分片 model-00002-of-00002.safetensors。");
+  assert.equal(translate("{label}: invalid safetensors shard name in the index.", { label: "Model" }),
+    "主模型：索引中的 safetensors 分片名称无效。");
 });
 
 test("runtime display reports the launch snapshot independently of form edits", async (t) => {
@@ -2087,7 +2204,8 @@ test("invalid adapter rows identify row and field and open the collapsed card du
   card.open = false;
   assert.throws(() => form.valid(), (error) => {
     assert.equal(error.message, "{field}: enter a value.");
-    assert.equal(error.i18nValues.field, "Text adapter #0 path");
+    assert.equal(error.i18nValues.field.template, "Text adapter #{index} path");
+    assert.equal(error.i18nValues.field.params.index, 0);
     return true;
   });
   assert.equal(card.open, true);
@@ -2096,7 +2214,8 @@ test("invalid adapter rows identify row and field and open the collapsed card du
   setInput(env, scaleInput, "");
   card.open = false;
   assert.throws(() => form.valid(), (error) => {
-    assert.equal(error.i18nValues.field, "Text adapter #0 scale");
+    assert.equal(error.i18nValues.field.template, "Text adapter #{index} scale");
+    assert.equal(error.i18nValues.field.params.index, 0);
     return true;
   });
   assert.equal(card.open, true);

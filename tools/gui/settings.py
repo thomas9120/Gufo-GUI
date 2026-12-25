@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import struct
 
+from tools.gui.errors import LocalizedError, localized
 from tools.gui.models import MODEL_FAMILIES, REASONING_LEVELS, SPECULATIVE_MODES, validate_model_settings
 
 
@@ -151,21 +152,21 @@ def settings_path():
 def validate_adapter_scale(value, label="scale"):
     """Accept any finite float32-representable number, preserving its original value."""
     if type(value) not in (int, float):
-        raise ValueError(f"{label}: enter a number.")
+        raise LocalizedError("{field}: enter a number.", field=label)
     try:
         number = float(value)
     except (OverflowError, ValueError):
-        raise ValueError(f"{label}: enter a finite number.") from None
+        raise LocalizedError("{field}: enter a finite number.", field=label) from None
     if not math.isfinite(number):
-        raise ValueError(f"{label}: enter a finite number.")
+        raise LocalizedError("{field}: enter a finite number.", field=label)
     try:
         rounded = struct.unpack("<f", struct.pack("<f", number))[0]
     except (OverflowError, struct.error):
-        raise ValueError(f"{label}: enter a finite 32-bit float.") from None
+        raise LocalizedError("{field}: enter a finite 32-bit float.", field=label) from None
     if not math.isfinite(rounded):
-        raise ValueError(f"{label}: enter a finite 32-bit float.")
+        raise LocalizedError("{field}: enter a finite 32-bit float.", field=label)
     if number != 0 and rounded == 0.0:
-        raise ValueError(f"{label}: magnitude is too small for a 32-bit float.")
+        raise LocalizedError("{field}: magnitude is too small for a 32-bit float.", field=label)
     return value
 
 
@@ -173,38 +174,45 @@ def validate_lora_adapters(raw):
     if not isinstance(raw, list):
         raise ValueError("lora_adapters: expected a list of text adapters.")
     if len(raw) > MAX_TEXT_ADAPTERS:
-        raise ValueError(f"lora_adapters: keep at most {MAX_TEXT_ADAPTERS} text adapters.")
+        raise LocalizedError("lora_adapters: keep at most {count} text adapters.", count=MAX_TEXT_ADAPTERS)
     normalized = []
     for index, item in enumerate(raw):
-        label = f"Text adapter #{index}"
+        label = localized("Text adapter #{index}", index=index)
+        path_field = localized("Text adapter #{index} path", index=index)
+        scale_field = localized("Text adapter #{index} scale", index=index)
+        kind_field = localized("Text adapter #{index} kind", index=index)
         if not isinstance(item, dict):
-            raise ValueError(f"{label}: invalid adapter entry.")
+            raise LocalizedError("{label}: invalid adapter entry.", label=label)
         unknown = sorted(set(item) - {"path", "scale", "kind"})
         if unknown:
-            raise ValueError(f"{label}: unknown field {unknown[0]!r}.")
+            raise LocalizedError("{label}: unknown field {field}.", label=label, field=repr(unknown[0]))
         if "path" not in item:
-            raise ValueError(f"{label} path: enter a file path.")
+            raise LocalizedError("{field}: enter a file path.", field=path_field)
         raw_path = item["path"]
         if not isinstance(raw_path, str) or any(ord(c) < 32 for c in raw_path):
-            raise ValueError(f"{label} path: enter a single line of text.")
+            raise LocalizedError("{field}: enter a single line of text.", field=path_field)
         text = raw_path.strip()
         if not text:
-            raise ValueError(f"{label} path: enter a file path.")
+            raise LocalizedError("{field}: enter a file path.", field=path_field)
         try:
             expanded = Path(text).expanduser()
         except (OSError, RuntimeError):
-            raise ValueError(f"{label} path: use a full filesystem path.") from None
+            raise LocalizedError("{field}: use a full filesystem path.", field=path_field) from None
         if not expanded.is_absolute():
-            raise ValueError(f"{label} path: use a full filesystem path.")
+            raise LocalizedError("{field}: use a full filesystem path.", field=path_field)
         path = str(expanded)
         if not path or any(ord(c) < 32 for c in path):
-            raise ValueError(f"{label} path: enter a single line of text.")
+            raise LocalizedError("{field}: enter a single line of text.", field=path_field)
         if "scale" not in item:
-            raise ValueError(f"{label} scale: enter a number.")
-        scale = validate_adapter_scale(item["scale"], f"{label} scale")
+            raise LocalizedError("{field}: enter a number.", field=scale_field)
+        scale = validate_adapter_scale(item["scale"], scale_field)
         kind = item.get("kind", "lora")
         if not isinstance(kind, str) or kind not in ADAPTER_KINDS:
-            raise ValueError(f"{label} kind: choose one of {', '.join(ADAPTER_KINDS)}.")
+            raise LocalizedError(
+                "{field}: choose one of {choices}.",
+                field=kind_field,
+                choices=", ".join(ADAPTER_KINDS),
+            )
         normalized.append({"path": path, "scale": scale, "kind": kind})
     return normalized
 
@@ -219,7 +227,7 @@ def validate_provider_options(raw):
         if not isinstance(flag, str) or not PROVIDER_OPTION_NAME.match(flag):
             raise ValueError(f"provider_options: invalid option name {flag!r}.")
         if flag in CORE_CLI_FLAGS:
-            raise ValueError(f"{flag}: managed by the main launcher settings.")
+            raise LocalizedError("{field}: managed by the main launcher settings.", field=flag)
         value = raw[flag]
         if value is None:
             continue
@@ -230,16 +238,16 @@ def validate_provider_options(raw):
             normalized[flag] = value
         elif isinstance(value, float):
             if not math.isfinite(value):
-                raise ValueError(f"{flag}: enter a finite number.")
+                raise LocalizedError("{field}: enter a finite number.", field=flag)
             normalized[flag] = value
         elif isinstance(value, str):
             if any(ord(c) < 32 for c in value):
-                raise ValueError(f"{flag}: enter a single line of text.")
+                raise LocalizedError("{field}: enter a single line of text.", field=flag)
             stripped = value.strip()
             if stripped:
                 normalized[flag] = stripped
         else:
-            raise ValueError(f"{flag}: enter a valid value.")
+            raise LocalizedError("{field}: enter a valid value.", field=flag)
     return normalized
 
 
@@ -254,7 +262,7 @@ def migrate_legacy(values):
         values = dict(values)
         mtp = values.pop("mtp")
         if type(mtp) is not bool:
-            raise ValueError("mtp: expected a checkbox value.")
+            raise LocalizedError("{field}: expected a checkbox value.", field="mtp")
         values.setdefault("speculative", "mtp" if mtp else "off")
     if type(values.get("preserve_thinking")) is bool:
         values = values | {"preserve_thinking": "on" if values["preserve_thinking"] else "off"}
@@ -272,25 +280,39 @@ def coerce_fields(values):
             result[key] = validate_lora_adapters(value)
         elif spec.kind in ("str", "path", "enum"):
             if not isinstance(value, str) or any(ord(c) < 32 for c in value):
-                raise ValueError(f"{key}: enter a single line of text.")
+                raise LocalizedError("{field}: enter a single line of text.", field=key)
             value = value.strip()
             if spec.kind == "enum" and value not in spec.choices:
-                raise ValueError(f"{key}: choose one of {', '.join(spec.choices)}.")
+                raise LocalizedError(
+                    "{field}: choose one of {choices}.",
+                    field=key,
+                    choices=", ".join(spec.choices),
+                )
             if spec.kind == "path" and value:
                 path = Path(value).expanduser()
                 if not path.is_absolute():
-                    raise ValueError(f"{key}: use a full filesystem path.")
+                    raise LocalizedError("{field}: use a full filesystem path.", field=key)
                 value = str(path)
             result[key] = value
         elif spec.kind == "bool":
             if type(value) is not bool:
-                raise ValueError(f"{key}: expected a checkbox value.")
+                raise LocalizedError("{field}: expected a checkbox value.", field=key)
         elif spec.kind == "int":
             if type(value) is not int or not spec.min <= value <= spec.max:
-                raise ValueError(f"{key}: enter a whole number from {spec.min} to {spec.max}.")
+                raise LocalizedError(
+                    "{field}: enter a whole number from {low} to {high}.",
+                    field=key,
+                    low=spec.min,
+                    high=spec.max,
+                )
         elif spec.kind == "float":
             if type(value) not in (int, float) or not math.isfinite(value) or not spec.min <= value <= spec.max:
-                raise ValueError(f"{key}: enter a number from {spec.min} to {spec.max}.")
+                raise LocalizedError(
+                    "{field}: enter a number from {low} to {high}.",
+                    field=key,
+                    low=spec.min,
+                    high=spec.max,
+                )
     return result
 
 

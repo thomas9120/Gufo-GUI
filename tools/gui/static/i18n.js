@@ -7,40 +7,37 @@ try {
   language = saved === "en" || saved === "zh-CN" ? saved : "en";
 } catch { /* Keep the interface usable when storage is blocked. */ }
 
-const errorPattern = /^(\{field\}:|\{label\}:|Port |Could not launch Gufo:|Gufo exited|Gufo could not|Cannot read saved settings|Keep between|Unsupported reasoning|\{name\} does not support|Request failed|Text adapter #|Adapter #|Text adapters conflict|lora_adapters:|adapters:|Gufo returned|Scales applied|Could not load active adapters:|Could not check GitHub)/;
-const patterns = Object.entries(messages).filter(([key]) => key.includes("{") && errorPattern.test(key)).map(([key, value]) => {
-  const names = [];
-  const escaped = key.split(/(\{\w+\})/).map((part) => {
-    if (/^\{\w+\}$/.test(part)) {
-      names.push(part.slice(1, -1));
-      // A row label must not swallow the rest of a validation message.
-      return part === "{index}" ? "(\\d+)" : "([\\s\\S]*?)";
-    }
-    return part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  }).join("");
-  return { pattern: new RegExp(`^${escaped}$`), names, value };
-});
-
 export function locale() { return language; }
 
-export function t(key, values = {}) {
-  let text = language === "zh-CN" && Object.hasOwn(messages, key) ? messages[key] : key;
-  // Translate known launcher errors without changing the engine's raw logs.
-  if (language === "zh-CN" && text === key && !Object.hasOwn(messages, key)) {
-    for (const entry of patterns) {
-      const match = entry.pattern.exec(key);
-      if (!match) continue;
-      text = entry.value;
-      values = Object.fromEntries(entry.names.map((name, index) => [name, match[index + 1]]));
-      break;
-    }
+function formatValue(name, value) {
+  if (value && typeof value === "object" && typeof value.template === "string") {
+    return t(value.template, value.params || {});
   }
-  return text.replace(/\{(\w+)\}/g, (match, name) => {
+  // Only semantic message/field arguments are translated, never names or paths.
+  return ["field", "label", "detail", "state", "modified"].includes(name) ? t(String(value)) : String(value);
+}
+
+export function t(key, values = {}) {
+  const translated = language === "zh-CN" && Object.hasOwn(messages, key) ? messages[key] : key;
+  return translated.replace(/\{(\w+)\}/g, (match, name) => {
     const value = values[name];
     if (value === undefined) return match;
-    // Only semantic message/field arguments are translated, never names or paths.
-    return ["field", "label", "detail", "state", "modified"].includes(name) ? t(String(value)) : String(value);
+    return formatValue(name, value);
   });
+}
+
+export function errorTemplate(error) {
+  return error?.i18nKey || error?.message || "";
+}
+
+export function errorParams(error) {
+  return error?.i18nValues || {};
+}
+
+export function errorDetail(error) {
+  return error?.i18nKey || error?.i18nValues
+    ? { template: error.i18nKey || error.message, params: error.i18nValues || {} }
+    : (error?.message || "");
 }
 
 // Status polling rerenders every second; rewriting unchanged text would clear
