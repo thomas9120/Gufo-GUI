@@ -5,7 +5,6 @@ import json
 import os
 from pathlib import Path
 import re
-import signal
 import subprocess
 import sys
 import threading
@@ -13,9 +12,7 @@ import time
 
 from tools.gui.extensions import clear_cache, inspect_executable
 from tools.gui.settings import ROOT
-
-if os.name == "nt":
-    from tools.shared.windows_job import WindowsJob
+from tools.shared.process_tree import ProcessTree
 
 
 _CATALOG_TIMEOUT_SECONDS = 20
@@ -175,7 +172,7 @@ class ExtensionJobManager:
         self.root = Path(root)
         self.lock = threading.RLock()
         self.process = None
-        self.job = None
+        self.tree = None
         self.state = "idle"  # idle | running | succeeded | failed | cancelled
         self.operation = ""
         self.target = ""
@@ -219,46 +216,21 @@ class ExtensionJobManager:
             self.started_at = time.monotonic()
             self.cancelled = False
             self.refreshed_extensions = None
-            if self.job is not None:
-                self.job.close()
-                self.job = None
-            child = None
+            if self.tree is not None:
+                self.tree.close()
+                self.tree = None
             try:
-                if os.name == "nt":
-                    self.job = WindowsJob()
-                child = subprocess.Popen(
-                    argv,
-                    cwd=cwd,
-                    env=env,
-                    shell=False,
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    start_new_session=os.name != "nt",
-                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+                tree = ProcessTree.spawn(
+                    argv, cwd=cwd, env=env,
+                    no_window=True, new_session=True, use_gate=True,
                 )
-                if self.job is not None:
-                    try:
-                        self.job.assign(child)
-                    except OSError:
-                        if child.poll() is None:
-                            raise
             except OSError as exc:
-                if child is not None:
-                    child.kill()
-                    child.wait()
-                    child.stdout.close()
-                if self.job is not None:
-                    self.job.close()
-                    self.job = None
                 self.state = "failed"
                 self.error = f"Could not run gufo extension: {exc}"
                 raise ValueError(self.error) from exc
-            self.process = child
-            threading.Thread(target=self._run_reader, args=(child, str(executable)), daemon=True).start()
+            self.tree = tree
+            self.process = tree.process
+            threading.Thread(target=self._run_reader, args=(tree.process, str(executable)), daemon=True).start()
             return self.snapshot()
 
     def _run_reader(self, child, executable):
@@ -279,11 +251,11 @@ class ExtensionJobManager:
             was_cancelled = self.cancelled
         if not was_cancelled and code == 0:
             refreshed = inspect_executable(executable, refresh=True)
+        tree_to_close = None
         with self.lock:
             if self.process is child:
-                if self.job is not None:
-                    self.job.close()
-                    self.job = None
+                tree_to_close = self.tree
+                self.tree = None
                 self.exit_code = code
                 self.refreshed_extensions = refreshed
                 if self.cancelled:
@@ -294,36 +266,17 @@ class ExtensionJobManager:
                 else:
                     self.state = "failed"
                     self.error = f"gufo extension exited with code {code}. Check the build output below."
+        if tree_to_close is not None:
+            tree_to_close.close()
 
     def cancel(self):
         with self.lock:
-            if self.state != "running" or self.process is None:
+            if self.state != "running" or self.tree is None:
                 return self.snapshot()
             self.cancelled = True
-            child = self.process
-            job = self.job
+            tree = self.tree
         try:
-            if job is not None:
-                job.terminate()
-            elif child.poll() is None:
-                if os.name == "nt":
-                    child.kill()
-                else:
-                    try:
-                        os.killpg(child.pid, signal.SIGTERM)
-                    except ProcessLookupError:
-                        pass
-            try:
-                child.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                if os.name == "nt":
-                    child.kill()
-                else:
-                    try:
-                        os.killpg(child.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                child.wait(timeout=3)
-        except OSError:
+            tree.terminate(grace_seconds=5.0, kill_timeout=3.0)
+        except (OSError, subprocess.TimeoutExpired):
             pass
         return self.snapshot()

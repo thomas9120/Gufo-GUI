@@ -171,14 +171,14 @@ shellcheck -x -P tools/linux -S warning launch-gui.sh tools/linux/*.sh
 - Add unit tests in `tests/tools/gui_process_test.py` and/or `tests/tools/installer_test.py`
 
 **Checklist:**
-- [ ] Implement a focused `ProcessTree` helper in `tools/shared/process_tree.py`:
+- [x] Implement a focused `ProcessTree` helper in `tools/shared/process_tree.py`:
   - `spawn(command, *, cwd, env=None, no_window=True, new_session=False, use_gate=False)` — creates `WindowsJob` on Windows, optionally wraps via `tools/shared/process_gate.py` so child processes cannot escape the job before `assign()`, cleans up handle + process on failure.
   - `terminate(grace_seconds=5.0, kill_timeout=3.0)` — terminates Windows Job (or `killpg`/child `SIGTERM` → wait `grace_seconds` → `SIGKILL` on POSIX; `grace_seconds=0` for immediate kill).
   - `close()` — idempotently closes `WindowsJob` handle and clears references.
   - Expose `.process` (`Popen`) so callers retain their own output draining, log deques, HTTP polling, and lock discipline.
-- [ ] Adopt `ProcessTree` in `Runner` (`tools/installer/core.py`) with `use_gate=True`, `new_session=True`, `grace_seconds=0`.
-- [ ] Adopt `ProcessTree` in `ExtensionJobManager` (`tools/gui/extension_manager.py`) with `use_gate=True` (fixing the current Windows `cmd.exe`/`vcvars64.bat` pre-assign window), `new_session=True`, `grace_seconds=5.0`.
-- [ ] Adopt `ProcessTree` in `ProcessManager` (`tools/gui/launcher_process.py`) keeping its `grace_seconds=8.0` GPU-memory shutdown grace and `lifecycle_lock`/`lock` separation.
+- [x] Adopt `ProcessTree` in `Runner` (`tools/installer/core.py`) with `use_gate=True`, `new_session=True`, `grace_seconds=0`.
+- [x] Adopt `ProcessTree` in `ExtensionJobManager` (`tools/gui/extension_manager.py`) with `use_gate=True` (fixing the current Windows `cmd.exe`/`vcvars64.bat` pre-assign window), `new_session=True`, `grace_seconds=5.0`.
+- [x] Adopt `ProcessTree` in `ProcessManager` (`tools/gui/launcher_process.py`) keeping its `grace_seconds=8.0` GPU-memory shutdown grace and `lifecycle_lock`/`lock` separation.
 
 **Verify:**
 - Run `gui_process_test.py`, `gui_extensions_test.py`, `gui_setup_test.py`, and `installer_test.py` on both Windows and Linux (CI).

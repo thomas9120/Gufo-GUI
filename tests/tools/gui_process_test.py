@@ -401,6 +401,40 @@ class ProcessTest(unittest.TestCase):
                             helper.kill()
                             helper.wait(timeout=5)
 
+    def test_process_tree_gated_spawn_terminates_descendants_and_closes_idempotently(self):
+        from tools.shared.process_tree import ProcessTree
+
+        with tempfile.TemporaryDirectory() as directory:
+            marker = Path(directory) / "survived"
+            grandchild_script = f"import pathlib, time; time.sleep(1.0); pathlib.Path({str(marker)!r}).write_text('x')"
+            child_script = (
+                "import subprocess, sys, time\n"
+                f"subprocess.Popen([sys.executable, '-c', {grandchild_script!r}])\n"
+                "print('spawned', flush=True)\n"
+                "time.sleep(30)\n"
+            )
+            tree = ProcessTree.spawn(
+                [PYTHON, "-u", "-c", child_script],
+                cwd=directory,
+                no_window=True,
+                new_session=True,
+                use_gate=True,
+            )
+            try:
+                self.assertEqual(tree.process.stdout.readline().strip(), "spawned")
+                tree.terminate(grace_seconds=0, kill_timeout=5.0)
+                self.assertIsNotNone(tree.process.poll())
+                tree.close()
+                tree.close()  # Idempotent close
+                self.assertIsNone(tree.job)
+                time.sleep(1.3)
+                self.assertFalse(marker.exists(), "Descendant survived ProcessTree.terminate()")
+            finally:
+                if tree.process.poll() is None:
+                    tree.terminate(grace_seconds=0, kill_timeout=5.0)
+                tree.process.stdout.close()
+                tree.close()
+
 
 if __name__ == "__main__":
     unittest.main()
