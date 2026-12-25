@@ -31,13 +31,19 @@ def check_gguf(value, label, *, sharded=False):
                 raise LocalizedError("{label}: missing shard {name}.", label=label, name=sibling.name)
 
 
+def _safetensors_requirement_error(label):
+    return LocalizedError(
+        "{label}: select a checkpoint folder containing config.json and safetensors weights.",
+        label=label,
+    )
+
+
 def check_safetensors_directory(value, label):
     """Check the metadata and shard presence of a Hugging Face checkpoint folder."""
     path = Path(value)
-    requirement = "{label}: select a checkpoint folder containing config.json and safetensors weights."
     config_path = path / "config.json"
     if not config_path.is_file():
-        raise LocalizedError(requirement, label=label)
+        raise _safetensors_requirement_error(label)
     try:
         config = json.loads(config_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -65,7 +71,7 @@ def check_safetensors_directory(value, label):
             present = [child.name for child in path.iterdir()
                        if child.is_file() and child.suffix.lower() == ".safetensors"]
         except OSError:
-            raise LocalizedError(requirement, label=label) from None
+            raise _safetensors_requirement_error(label) from None
         for name in present:
             shard_names.add(name)
             match = SAFETENSORS_SHARD.match(name)
@@ -76,7 +82,7 @@ def check_safetensors_directory(value, label):
                     shard_names.update(f"{prefix}-{number:05d}-of-{count}{suffix}"
                                        for number in range(1, int(count) + 1))
     if not shard_names:
-        raise LocalizedError(requirement, label=label)
+        raise _safetensors_requirement_error(label)
     for name in sorted(shard_names):
         if not (path / name).is_file():
             raise LocalizedError("{label}: missing safetensors shard {name}.", label=label, name=name)

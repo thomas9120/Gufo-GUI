@@ -88,7 +88,7 @@ def build_command(values, *, check_files=False, extension_info=None):
         elif check_files:
             raise LocalizedError(
                 "{field}: select an existing file or folder.",
-                field=f"{mode_spec['label']} draft",
+                field=mode_spec.get("field_label") or f"{mode_spec['label']} draft",
             )
 
     draft = selected_draft(settings)

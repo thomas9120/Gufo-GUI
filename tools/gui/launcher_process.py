@@ -127,9 +127,9 @@ def _adapter_request(request):
             raise AdapterRequestError(detail or "Gufo rejected the adapter scales.", 400) from None
         if detail:
             raise AdapterRequestError(detail) from None
-        template = ("Gufo could not update text adapters (HTTP {status})." if writing
-                    else "Gufo could not list text adapters (HTTP {status}).")
-        raise AdapterRequestError(localized(template, status=status)) from None
+        if writing:
+            raise AdapterRequestError(localized("Gufo could not update text adapters (HTTP {status}).", status=status)) from None
+        raise AdapterRequestError(localized("Gufo could not list text adapters (HTTP {status}).", status=status)) from None
     except (OSError, HTTPException) as error:
         if _is_timeout(error):
             message = ("Gufo did not respond while updating text adapter scales." if writing

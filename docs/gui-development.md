@@ -62,7 +62,7 @@ The backend supports both Windows and POSIX paths.
    - Add any cross-field rules to `check_cross_field()` in `tools/gui/settings.py`.
 2. **Add the HTML control** inside `#settings-form` in `tools/gui/templates/index.html` with matching `id` and `name`. For numeric inputs, render bounds with `{{ number_bounds('<field_name>') }}` so HTML attributes cannot drift from Python limits.
 3. **Add translations** in `tools/gui/static/locales/zh-CN.js` for the control's label, hint, and field key (used in validation notices).
-4. **Add tests** in `tests/tools/gui_config_test.py` (validation + command emission) and the relevant DOM test module under `tests/tools/`. Drift guards in `tests/tools/gui_contracts_test.py` and `tests/tools/gui_dom_test.mjs` verify `DEFAULTS` ↔ HTML controls, HTML bounds ↔ Python limits, emitted flags ↔ `CORE_CLI_FLAGS`, and `zh-CN.js` coverage automatically.
+4. **Add tests** in `tests/tools/gui_config_test.py` (validation + command emission) and the relevant DOM test module under `tests/tools/`. Drift guards in `tests/tools/gui_contracts_test.py` and `tests/tools/gui_i18n_dom_test.mjs` (imported by `tests/tools/gui_dom_test.mjs`) verify `DEFAULTS` ↔ HTML controls, HTML bounds ↔ Python limits, emitted flags ↔ `CORE_CLI_FLAGS`, and `zh-CN.js` coverage automatically.
 
 ### How to add a speculative decoding mode
 

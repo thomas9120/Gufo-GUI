@@ -275,6 +275,28 @@ class ServerTest(unittest.TestCase):
             },
         })
 
+        class FailingStopManager:
+            def stop(self):
+                return {
+                    "state": "failed",
+                    "error": "Gufo could not be stopped; try Stop again. access denied",
+                    "error_i18n": {
+                        "template": "Gufo could not be stopped; try Stop again. {detail}",
+                        "params": {"detail": "access denied"},
+                    },
+                }
+
+        failing_app = create_app(self.root / "exit.json", FailingStopManager(), threading.Event())
+        failing_client = failing_app.test_client()
+        exit_token = re.search(r'name="gufo-token" content="([^"]+)"', failing_client.get("/").text).group(1)
+        exit_response = failing_client.post("/api/exit", headers={"X-Gufo-Token": exit_token})
+        self.assertEqual(exit_response.status_code, 503)
+        self.assertEqual(exit_response.json, {
+            "error": "Gufo could not be stopped; try Stop again. access denied",
+            "template": "Gufo could not be stopped; try Stop again. {detail}",
+            "params": {"detail": "access denied"},
+        })
+
 
 if __name__ == "__main__":
     unittest.main()

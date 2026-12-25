@@ -404,7 +404,7 @@ class ExtensionsTest(unittest.TestCase):
             self.assertEqual(command[command.index("--speculative") + 1], "off")
             self.assertIn(f"--dfly-model={dfly_file}", command)
 
-            with self.assertRaisesRegex(ValueError, "DFly draft"):
+            with self.assertRaisesRegex(ValueError, "DFly2 draft"):
                 build_command(
                     values | {"dfly_model": "", "provider_options": {}},
                     check_files=True,

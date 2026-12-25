@@ -468,7 +468,10 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
             state.ext_manager.cancel()
             stopped = state.manager.stop()
             if stopped["state"] != "stopped":
-                abort(503, stopped.get("error") or "Gufo is still running; try Stop again.")
+                message = stopped.get("error") or "Gufo is still running; try Stop again."
+                if stopped.get("error_i18n"):
+                    return jsonify({"error": message, **stopped["error_i18n"]}), 503
+                abort(503, message)
             state.shutting_down = True
             # Allow the acknowledgement to reach the browser before closing HTTP.
             threading.Timer(0.3, state.exit_event.set).start()

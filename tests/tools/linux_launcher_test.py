@@ -212,7 +212,7 @@ install_system_packages() { fail 'Unexpected installation'; }
 initialize_gufo_source() { events+=(clone); }
 build_gufo() { events+=("build $engine_root"); }
 setup_command() { events+=("$*"); }
-run_linux_setup --check-only
+run_linux_setup --check-only --plan-json "$root/setup-plan.json"
 (( ${#events[@]} == 0 )) || fail "Preview ran: ${events[*]}"
 [[ ! -e $state_file ]] || fail 'Preview wrote setup state'
 run_linux_setup --yes --no-launch >/dev/null
@@ -220,7 +220,24 @@ run_linux_setup --yes --no-launch >/dev/null
 [[ ${events[3]} == "$engine diagnose --section gpu" ]] || fail 'GPU was not checked'
 [[ ${events[4]} == *"gui.sh --python"*"--prepare-only" ]] || fail 'GUI was not prepared'
 [[ $(saved_value GufoPath) == "$engine_root" ]] || fail 'Custom source path not saved'
+detect_setup_tools() {
+  git_bin=/tools/git cmake_bin=/tools/cmake ninja_bin="" cxx_bin=/tools/c++
+  pkg_config_bin=/tools/pkg-config python_bin=$(command -v python3) rocm_path="" missing_system=(Ninja)
+}
+detect_package_manager() {
+  package_manager=(apt-get install -y)
+  system_packages=(ninja-build)
+}
+run_linux_setup --check-only --plan-json "$root/setup-missing-plan.json" >/dev/null
 ''')
+        plan = json.loads((self.root / "setup-plan.json").read_text(encoding="utf-8"))
+        assert_valid_plan(plan, platform="linux")
+        missing_plan = json.loads((self.root / "setup-missing-plan.json").read_text(encoding="utf-8"))
+        assert_valid_plan(missing_plan, platform="linux")
+        self.assertEqual(missing_plan["missing"], ["Ninja"])
+        self.assertEqual(missing_plan["systemPackages"], ["ninja-build"])
+        self.assertEqual(missing_plan["packageManager"], "apt-get")
+        self.assertEqual(missing_plan["rock"]["action"], "install manually")
 
     def test_setup_stops_before_changes_without_rocm(self):
         self.run_bash(r'''
