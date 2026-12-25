@@ -17,11 +17,30 @@ let currentView = "launcher", executableExists = true;
 let previewTimer, previewVersion = 0, copiedTimer;
 let extensionsTimer, extensionsVersion = 0, inspectedExecutable = null, extensionInfo = null;
 const liveAdapters = createLiveAdapters({ action: (callback) => action(callback) });
-const runtime = createRuntime(updateControls, liveAdapters);
+const runtime = createRuntime(onRuntimeChange, liveAdapters);
 
 function isServerActive() {
   const state = runtime.state;
   return state.pid != null || ["loading", "ready", "stopping"].includes(state.state);
+}
+
+function isSetupRunning() {
+  return Boolean(setupView?.isRunning());
+}
+
+function isExtensionRunning() {
+  return Boolean(extensionsDialog?.isRunning());
+}
+
+function syncStartButton() {
+  $("start-button").disabled = !form || busy || isServerActive() || isSetupRunning() || isExtensionRunning() || closed;
+}
+
+function onRuntimeChange(state) {
+  if (typeof state?.extensions_running === "boolean") {
+    extensionsDialog?.syncExternalRunning(state.extensions_running);
+  }
+  updateControls();
 }
 
 function setView(view) {
@@ -45,14 +64,13 @@ function setView(view) {
 function updateInstallBanner() {
   const banner = $("install-banner");
   if (!banner) return;
-  const setupRunning = Boolean(setupView?.isRunning());
-  banner.hidden = executableExists || setupRunning;
+  banner.hidden = executableExists || isSetupRunning();
 }
 
 function updateSetupPill() {
   const pill = $("setup-running-pill");
   if (!pill) return;
-  const setupRunning = Boolean(setupView?.isRunning());
+  const setupRunning = isSetupRunning();
   pill.hidden = !setupRunning || currentView === "setup";
   if (!pill.hidden) {
     const phase = setupView.phaseLabel();
@@ -63,10 +81,9 @@ function updateSetupPill() {
 function updateControls() {
   const state = runtime.state;
   const active = isServerActive();
-  const setupRunning = Boolean(setupView?.isRunning());
   $("settings-form").inert = !form || busy || closed;
   $("clear-settings").disabled = !form || busy || closed;
-  $("start-button").disabled = !form || busy || active || setupRunning || closed;
+  syncStartButton();
   $("stop-button").disabled = busy || !active || state.state === "stopping" || closed;
   $("exit-button").disabled = busy || closed;
   presets?.render();
@@ -158,6 +175,7 @@ $("exit-button").addEventListener("click", () => action(async () => {
   if (!await confirmBusyAction(runtime.state, "exit")) return;
   await api("exit", {});
   closed = true;
+  extensionsDialog?.dispose();
   setupView?.dispose();
   runtime.close();
   notice("Launcher closed. Saved presets will be restored next time.", true);
@@ -197,20 +215,22 @@ updateControls();
     extensionsDialog = createExtensionsDialog({
       getExecutable: () => form.values().executable,
       getExtensionInfo: () => extensionInfo,
-      isServerActive: () => isServerActive() || Boolean(setupView?.isRunning()),
+      isServerActive: () => isServerActive() || isSetupRunning(),
       onExtensionsUpdated: (info) => {
         inspectedExecutable = form.values().executable;
         extensionInfo = info;
         form.setExtensions(info);
         edited();
       },
+      onStateChange: updateControls,
     });
     setupView = createSetupView({
       isServerActive,
+      isExtensionRunning,
       onStateChange: () => {
         updateInstallBanner();
         updateSetupPill();
-        $("start-button").disabled = !form || busy || isServerActive() || Boolean(setupView?.isRunning()) || closed;
+        syncStartButton();
         extensionsDialog?.syncServerState();
       },
       onGoToLauncher: () => setView("launcher"),

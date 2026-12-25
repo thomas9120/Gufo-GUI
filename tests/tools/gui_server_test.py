@@ -61,6 +61,7 @@ class ServerTest(unittest.TestCase):
         self.manager.snapshot.return_value = {"state": "ready", "props": props}
         response = self.client.get("/api/status", headers=self.headers)
         self.assertEqual(response.json["props"], props)
+        self.assertIs(response.json["extensions_running"], False)
         self.assertEqual(response.headers["Cache-Control"], "no-store")
         self.assertIn("connect-src 'self'", response.headers["Content-Security-Policy"])
 

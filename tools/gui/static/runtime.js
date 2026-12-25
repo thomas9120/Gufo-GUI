@@ -1,5 +1,6 @@
 import { text, rawText } from "./i18n.js";
 import { $, api } from "./api.js";
+import { createPoller } from "./poller.js";
 import { renderMetrics } from "./runtime-metrics.js";
 import { renderIdentity } from "./runtime-identity.js";
 
@@ -40,13 +41,14 @@ export function createRuntime(onChange, adapters = null) {
     onChange(state);
   }
 
-  async function poll() {
-    if (closed) return;
-    try {
-      const state = await api("status");
-      if (!closed) renderStatus(state);
-    } catch (error) {
-      if (closed) return;
+  const poller = createPoller({
+    intervalMs: 1000,
+    poll: () => api("status"),
+    onValue(state) {
+      renderStatus(state);
+      return true;
+    },
+    onError(error) {
       text($("status"), "Disconnected");
       runtime = { ...runtime, state: "disconnected", metrics: null, props: null };
       renderMetrics(runtime);
@@ -54,16 +56,19 @@ export function createRuntime(onChange, adapters = null) {
       adapters?.onStatus(runtime);
       $("status").className = "status failed";
       text($("runtime-note"), "Cannot reach the launcher. {detail}", { detail: error.message });
-    }
-    if (!closed) setTimeout(poll, 1000);
-  }
+      return true;
+    },
+  });
 
   return {
     get state() { return runtime; },
     render: renderStatus,
-    poll,
+    poll() {
+      return closed ? Promise.resolve() : poller.startNow();
+    },
     close() {
       closed = true;
+      poller.stop();
       adapters?.close();
       renderMetrics({ state: "stopped" });
       renderIdentity({ state: "stopped" });
