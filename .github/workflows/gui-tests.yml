@@ -2,9 +2,9 @@ name: GUI checks
 
 on:
   push:
-    paths: ['tools/gui/**', 'tools/installer/**', 'tests/tools/gui_*', 'assets/**', '.github/workflows/gui-tests.yml']
+    paths: ['tools/gui/**', 'tools/installer/**', 'tests/tools/gui_*', 'assets/**', 'eslint.config.mjs', '.github/workflows/gui-tests.yml']
   pull_request:
-    paths: ['tools/gui/**', 'tools/installer/**', 'tests/tools/gui_*', 'assets/**', '.github/workflows/gui-tests.yml']
+    paths: ['tools/gui/**', 'tools/installer/**', 'tests/tools/gui_*', 'assets/**', 'eslint.config.mjs', '.github/workflows/gui-tests.yml']
   workflow_dispatch:
 
 permissions:
@@ -37,8 +37,16 @@ jobs:
           node-version: '22'
       - name: Install GUI dependencies
         run: python -m pip install -r tools/gui/requirements.txt
-      - name: Install DOM test dependency
-        run: npm install --prefix build/gui-test-js --ignore-scripts --no-save --package-lock=false jsdom@26.1.0
+      - name: Install JS test and lint dependencies
+        run: npm install --prefix build/gui-test-js --ignore-scripts --no-save --package-lock=false jsdom@26.1.0 eslint@10.17.0
+      - name: Lint Python (undefined names and unused imports)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          python -m pip install ruff
+          python -m ruff check --select F,E9 tools/ tests/tools/
+      - name: Lint static JS modules
+        if: matrix.os == 'ubuntu-latest'
+        run: node build/gui-test-js/node_modules/eslint/bin/eslint.js tools/gui/static
       - name: Test Python GUI contracts and process lifecycle
         run: python -m unittest discover -s tests/tools -p "gui_*_test.py" -v
       - name: Test DOM interactions and translations

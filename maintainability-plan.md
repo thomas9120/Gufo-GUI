@@ -54,15 +54,15 @@ python -m unittest discover -s tests/tools -p "*launcher_test.py" -v
 - Modify `.github/workflows/installer-tests.yml`
 
 **Checklist:**
-- [ ] Add a `ruff check --select F,E9 tools/ tests/tools/` step to `gui-tests.yml` (on `ubuntu-latest` to avoid duplicate runner time, or both OSes). Fix any existing `F`/`E9` violations cleanly without reformatting.
-- [ ] Add an ESLint step (`no-undef`, `no-unused-vars`) over `tools/gui/static/**/*.js` in `gui-tests.yml` (installing `eslint` alongside `jsdom` in `build/gui-test-js` with `--ignore-scripts --no-save --package-lock=false`). Fix any existing warnings/errors.
-- [ ] Add a `shellcheck` step on `ubuntu-latest` in `installer-tests.yml` covering `launch-gui.sh` and `tools/linux/*.sh` (`common.sh`, `gui.sh`, `setup.sh`, `update.sh`). Fix or document any pre-existing shellcheck findings.
+- [x] Add a `ruff check --select F,E9 tools/ tests/tools/` step to `gui-tests.yml` (on `ubuntu-latest` to avoid duplicate runner time, or both OSes). Fix any existing `F`/`E9` violations cleanly without reformatting.
+- [x] Add an ESLint step (`no-undef`, `no-unused-vars`) over `tools/gui/static/**/*.js` in `gui-tests.yml` (installing `eslint` alongside `jsdom` in `build/gui-test-js` with `--ignore-scripts --no-save --package-lock=false`). Fix any existing warnings/errors.
+- [x] Add a `shellcheck` step on `ubuntu-latest` in `installer-tests.yml` covering `launch-gui.sh` and `tools/linux/*.sh` (`common.sh`, `gui.sh`, `setup.sh`, `update.sh`). Fix or document any pre-existing shellcheck findings.
 
 **Verify:**
 ```sh
-ruff check --select F,E9 tools/ tests/tools/
-npx --prefix build/gui-test-js eslint tools/gui/static
-shellcheck launch-gui.sh tools/linux/*.sh
+python -m ruff check --select F,E9 tools/ tests/tools/
+node build/gui-test-js/node_modules/eslint/bin/eslint.js tools/gui/static
+shellcheck -x -P tools/linux -S warning launch-gui.sh tools/linux/*.sh
 ```
 
 ---
