@@ -195,14 +195,14 @@ shellcheck -x -P tools/linux -S warning launch-gui.sh tools/linux/*.sh
 - `tests/tools/gui_server_test.py`, `tests/tools/gui_config_test.py`
 
 **Checklist:**
-- [ ] **`tools/gui/settings.py`**:
+- [x] **`tools/gui/settings.py`**:
   - Replace duplicated `LEGACY_FIELDS` / inline `retired` with `RETIRED_FIELDS` and `LEGACY_FIELDS = RETIRED_FIELDS | {"mtp"}`.
   - Split `validate_settings` into:
     1. `migrate_legacy(values)` — strips `RETIRED_FIELDS`, migrates `mtp` bool → `speculative`, migrates `preserve_thinking` bool → `"on"`/`"off"`.
     2. `coerce_fields(values)` — table-driven checks using `FIELDS` (types, bounds, enums, paths, `provider_options`, `lora_adapters`).
     3. `check_cross_field(result)` — IPv4 `host`, `max_tokens != 0`, `repeat_penalty > 0`, `top_p > 0`, non-empty `served_model_name`, `cache_disk` → `cache_disk_dir`, and `validate_model_settings(result)`.
   - Keep `command.py:build_command` calling `validate_settings`.
-- [ ] **`tools/gui/server.py`**:
+- [x] **`tools/gui/server.py`**:
   - Introduce a small `AppState` class holding `document`, `load_error`, `running`, `shutting_down`, `action_lock`, `status_lock`, and managers (replacing `nonlocal` variables in `create_app`).
   - Document the lock acquisition order in a module/class docstring: `action_lock` → `status_lock` → `manager.lifecycle_lock` → `manager.lock`.
   - Add a `json_body(*, allowed=None, required=(), allow_empty=False, error="Invalid request.")` helper and replace the 8 repeated payload checks in `create_app`.

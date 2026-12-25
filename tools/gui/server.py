@@ -69,23 +69,98 @@ def _validate_live_adapters(raw):
     return normalized
 
 
+_BUSY_EXCLUSIONS = {
+    ("extensions", "server"): "Stop the running Gufo server before managing extensions.",
+    ("setup-execute", "server"): "Stop the running Gufo server before running setup or updates.",
+    ("server", "extensions"): "Wait for the running extension task to finish or cancel it before starting Gufo.",
+    ("setup-plan", "extensions"): "Wait for the running extension task to finish or cancel it before running setup or updates.",
+    ("setup-execute", "extensions"): "Wait for the running extension task to finish or cancel it before running setup or updates.",
+    ("server", "setup"): "Wait for the running setup task to finish or cancel it before starting Gufo.",
+    ("extensions", "setup"): "Wait for the running setup task to finish or cancel it before managing extensions.",
+}
+
+
+def _json_body(*, allowed=None, required=None, allow_empty=False, silent=True, error="Invalid request."):
+    payload = request.get_json(silent=silent)
+    if payload is None and allow_empty:
+        payload = {}
+    if not isinstance(payload, dict):
+        raise ValueError(error)
+    keys = set(payload)
+    if allowed is not None and keys - allowed:
+        raise ValueError(error)
+    if required is not None and not required.issubset(keys):
+        raise ValueError(error)
+    return payload
+
+
+class AppState:
+    """Mutable launcher state and locks for one Flask app instance.
+
+    Lock acquisition order (never invert):
+        action_lock -> status_lock -> manager.lifecycle_lock -> manager.lock
+    """
+
+    def __init__(self, config_path, manager, exit_event, ui_port, extension_manager, setup_manager):
+        self.config_path = config_path
+        self.manager = manager
+        self.exit_event = exit_event
+        self.ui_port = ui_port
+        self.token = secrets.token_urlsafe(32)
+        self.action_lock = threading.Lock()
+        # Pairs each snapshot with its launch record; Stop does not hold it, so
+        # status keeps reporting "stopping" while the engine releases GPU memory.
+        self.status_lock = threading.Lock()
+        self.shutting_down = False
+        self.running = None
+        self.ext_manager = extension_manager if extension_manager is not None else ExtensionJobManager()
+        self.setup_mgr = setup_manager if setup_manager is not None else SetupJobManager(
+            on_engine_updated=clear_extensions_cache
+        )
+        try:
+            self.document = load_document(config_path)
+            self.load_error = ""
+        except (ValueError, OSError) as exc:
+            self.document, self.load_error = new_document(), str(exc)
+
+    def resolve_extension_executable(self, payload, *, locked=False):
+        if "executable" in payload:
+            executable = payload["executable"]
+            if not isinstance(executable, str) or any(ord(c) < 32 for c in executable):
+                raise ValueError("executable: enter a single line of text.")
+            executable = executable.strip()
+            if executable and not Path(executable).expanduser().is_absolute():
+                raise ValueError("executable: use a full filesystem path.")
+            return executable
+        if locked:
+            return resolved_settings(self.document)["executable"]
+        with self.action_lock:
+            return resolved_settings(self.document)["executable"]
+
+    def server_is_active(self):
+        snapshot = self.manager.snapshot()
+        return snapshot.get("pid") is not None or snapshot.get("state") in ("loading", "ready", "stopping")
+
+    def assert_idle_for(self, target):
+        for resource, is_busy in (
+            ("server", self.server_is_active),
+            ("extensions", self.ext_manager.is_running),
+            ("setup", self.setup_mgr.is_running),
+        ):
+            message = _BUSY_EXCLUSIONS.get((target, resource))
+            if message and is_busy():
+                raise ValueError(message)
+
+    def require_ready_pid(self, pid):
+        snapshot = self.manager.snapshot()
+        if snapshot.get("state") != "ready" or snapshot.get("pid") != pid:
+            abort(409, "The running Gufo server changed. Refresh the server state and try again.")
+
+
 def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager=None, setup_manager=None):
     app = Flask(__name__)
     app.config.update(MAX_CONTENT_LENGTH=REQUEST_MAX_BYTES, TRUSTED_HOSTS=["127.0.0.1", "localhost"])
-    token = secrets.token_urlsafe(32)
-    action_lock = threading.Lock()
-    # Pairs each snapshot with its launch record; Stop does not hold it, so
-    # status keeps reporting "stopping" while the engine releases GPU memory.
-    status_lock = threading.Lock()
-    shutting_down = False
-    running = None
-    ext_manager = extension_manager if extension_manager is not None else ExtensionJobManager()
-    setup_mgr = setup_manager if setup_manager is not None else SetupJobManager(on_engine_updated=clear_extensions_cache)
-    try:
-        document = load_document(config_path)
-        load_error = ""
-    except (ValueError, OSError) as exc:
-        document, load_error = new_document(), str(exc)
+    state = AppState(config_path, manager, exit_event, ui_port, extension_manager, setup_manager)
 
     @app.before_request
     def local_requests_only():
@@ -93,9 +168,9 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
         if origin and origin != request.host_url.rstrip("/"):
             abort(403, "Open the launcher directly on localhost.")
         if request.path.startswith("/api/"):
-            if not hmac.compare_digest(request.headers.get("X-Gufo-Token", ""), token):
+            if not hmac.compare_digest(request.headers.get("X-Gufo-Token", ""), state.token):
                 abort(403, "Reload the launcher page to reconnect.")
-            if shutting_down or exit_event.is_set():
+            if state.shutting_down or state.exit_event.is_set():
                 abort(503, "The launcher is shutting down.")
 
     @app.after_request
@@ -124,7 +199,7 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
 
     @app.get("/")
     def index():
-        return render_template("index.html", token=token, request_limits=REQUEST_LIMITS,
+        return render_template("index.html", token=state.token, request_limits=REQUEST_LIMITS,
                                adapter_kinds=ADAPTER_KINDS, inactive_flag=ADAPTER_INACTIVE_FLAG,
                                modes=SPECULATIVE_MODES, field_bounds=html_bounds)
 
@@ -135,81 +210,42 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
 
     @app.get("/api/settings")
     def settings():
-        with action_lock:
-            current = resolved_settings(document)
-            return jsonify(document=document, settings=current, defaults=DEFAULTS,
+        with state.action_lock:
+            current = resolved_settings(state.document)
+            return jsonify(document=state.document, settings=current, defaults=DEFAULTS,
                            families=MODEL_FAMILIES, modes=SPECULATIVE_MODES,
                            extensions=inspect_executable(current["executable"]),
-                           setup=setup_mgr.summary_for_settings(current["executable"]),
-                           path=str(config_path), warning=load_error,
-                           saved=config_path.exists() and not load_error, home=str(Path.home()))
-
-    def _resolve_extension_executable(payload, *, locked=False):
-        if "executable" in payload:
-            executable = payload["executable"]
-            if not isinstance(executable, str) or any(ord(c) < 32 for c in executable):
-                raise ValueError("executable: enter a single line of text.")
-            executable = executable.strip()
-            if executable and not Path(executable).expanduser().is_absolute():
-                raise ValueError("executable: use a full filesystem path.")
-            return executable
-        if locked:
-            return resolved_settings(document)["executable"]
-        with action_lock:
-            return resolved_settings(document)["executable"]
-
-    def _server_is_active():
-        snapshot = manager.snapshot()
-        return snapshot.get("pid") is not None or snapshot.get("state") in ("loading", "ready", "stopping")
-
-    def _assert_idle_for(target):
-        if target in ("extensions", "setup-execute") and _server_is_active():
-            if target == "extensions":
-                raise ValueError("Stop the running Gufo server before managing extensions.")
-            raise ValueError("Stop the running Gufo server before running setup or updates.")
-        if target in ("server", "setup-plan", "setup-execute") and ext_manager.is_running():
-            if target == "server":
-                raise ValueError("Wait for the running extension task to finish or cancel it before starting Gufo.")
-            raise ValueError("Wait for the running extension task to finish or cancel it before running setup or updates.")
-        if target in ("server", "extensions") and setup_mgr.is_running():
-            if target == "server":
-                raise ValueError("Wait for the running setup task to finish or cancel it before starting Gufo.")
-            raise ValueError("Wait for the running setup task to finish or cancel it before managing extensions.")
+                           setup=state.setup_mgr.summary_for_settings(current["executable"]),
+                           path=str(state.config_path), warning=state.load_error,
+                           saved=state.config_path.exists() and not state.load_error, home=str(Path.home()))
 
     @app.post("/api/extensions")
     def extensions():
-        payload = request.get_json(silent=True)
-        if payload is None:
-            payload = {}
-        if not isinstance(payload, dict) or set(payload) - {"executable", "refresh"}:
-            raise ValueError("Invalid extension inspection request.")
+        payload = _json_body(allowed={"executable", "refresh"}, allow_empty=True,
+                             error="Invalid extension inspection request.")
         refresh = payload.get("refresh", False)
         if type(refresh) is not bool:
             raise ValueError("refresh: expected a checkbox value.")
-        executable = _resolve_extension_executable(payload)
+        executable = state.resolve_extension_executable(payload)
         return jsonify(inspect_executable(executable, refresh=refresh))
 
     @app.post("/api/extensions/catalog")
     def extensions_catalog():
-        payload = request.get_json(silent=True)
-        if payload is None:
-            payload = {}
-        if not isinstance(payload, dict) or set(payload) - {"executable"}:
-            raise ValueError("Invalid extension catalog request.")
-        executable = _resolve_extension_executable(payload)
+        payload = _json_body(allowed={"executable"}, allow_empty=True,
+                             error="Invalid extension catalog request.")
+        executable = state.resolve_extension_executable(payload)
         return jsonify(list_catalog(executable))
 
     @app.get("/api/extensions/job")
     def extensions_job():
-        return jsonify(ext_manager.snapshot())
+        return jsonify(state.ext_manager.snapshot())
 
     @app.post("/api/extensions/install")
     def extensions_install():
-        with action_lock:
-            _assert_idle_for("extensions")
-            payload = request.get_json(silent=True)
-            if not isinstance(payload, dict) or set(payload) - {"executable", "source", "replace_builtin", "confirmed"}:
-                raise ValueError("Invalid extension install request.")
+        with state.action_lock:
+            state.assert_idle_for("extensions")
+            payload = _json_body(allowed={"executable", "source", "replace_builtin", "confirmed"},
+                                 error="Invalid extension install request.")
             parsed = parse_extension_source(payload.get("source"))
             replace_builtin = payload.get("replace_builtin", False)
             confirmed = payload.get("confirmed", False)
@@ -217,115 +253,107 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
                 raise ValueError("Expected a checkbox value.")
             if not parsed["trusted"] and not confirmed:
                 raise ValueError("Confirm that you trust this unreviewed extension source before installing.")
-            executable = _resolve_extension_executable(payload, locked=True)
+            executable = state.resolve_extension_executable(payload, locked=True)
             args = ["install", parsed["source"]]
             if replace_builtin:
                 args.append("--replace-builtin")
             if not parsed["trusted"]:
                 args.append("--yes")
-            return jsonify(ext_manager.start(executable, "install", args, target=parsed["source"]))
+            return jsonify(state.ext_manager.start(executable, "install", args, target=parsed["source"]))
 
     @app.post("/api/extensions/update")
     def extensions_update():
-        with action_lock:
-            _assert_idle_for("extensions")
-            payload = request.get_json(silent=True)
-            if payload is None:
-                payload = {}
-            if not isinstance(payload, dict) or set(payload) - {"executable", "name"}:
-                raise ValueError("Invalid extension update request.")
-            executable = _resolve_extension_executable(payload, locked=True)
+        with state.action_lock:
+            state.assert_idle_for("extensions")
+            payload = _json_body(allowed={"executable", "name"}, allow_empty=True,
+                                 error="Invalid extension update request.")
+            executable = state.resolve_extension_executable(payload, locked=True)
             name = payload.get("name")
             args = ["update"]
             target = "all"
             if name is not None and name != "":
                 target = validate_extension_name(name)
                 args.append(target)
-            return jsonify(ext_manager.start(executable, "update", args, target=target))
+            return jsonify(state.ext_manager.start(executable, "update", args, target=target))
 
     @app.post("/api/extensions/remove")
     def extensions_remove():
-        with action_lock:
-            _assert_idle_for("extensions")
-            payload = request.get_json(silent=True)
-            if not isinstance(payload, dict) or set(payload) - {"executable", "name"}:
-                raise ValueError("Invalid extension remove request.")
+        with state.action_lock:
+            state.assert_idle_for("extensions")
+            payload = _json_body(allowed={"executable", "name"},
+                                 error="Invalid extension remove request.")
             name = validate_extension_name(payload.get("name"))
-            executable = _resolve_extension_executable(payload, locked=True)
-            return jsonify(ext_manager.start(executable, "remove", ["remove", name], target=name))
+            executable = state.resolve_extension_executable(payload, locked=True)
+            return jsonify(state.ext_manager.start(executable, "remove", ["remove", name], target=name))
 
     @app.post("/api/extensions/cancel")
     def extensions_cancel():
-        return jsonify(ext_manager.cancel())
+        return jsonify(state.ext_manager.cancel())
 
     @app.get("/api/setup/status")
     def setup_status():
-        return jsonify(setup_mgr.status())
+        return jsonify(state.setup_mgr.status())
 
     @app.post("/api/setup/gui-check")
     def setup_gui_check():
-        payload = request.get_json(silent=True)
-        if payload is not None and (not isinstance(payload, dict) or payload):
-            raise ValueError("Invalid GUI update check request.")
-        return jsonify(setup_mgr.check_gui_update())
+        _json_body(allowed=set(), allow_empty=True, error="Invalid GUI update check request.")
+        return jsonify(state.setup_mgr.check_gui_update())
 
     @app.post("/api/setup/options")
     def setup_save_options():
-        with action_lock:
-            if setup_mgr.is_running():
+        with state.action_lock:
+            if state.setup_mgr.is_running():
                 raise ValueError("Wait for the current setup task to finish or cancel it before changing settings.")
             payload = request.get_json(silent=True)
-            return jsonify(setup_mgr.save_options(payload))
+            return jsonify(state.setup_mgr.save_options(payload))
 
     @app.post("/api/setup/plan")
     def setup_plan():
-        with action_lock:
-            _assert_idle_for("setup-plan")
-            payload = request.get_json(silent=True)
-            if not isinstance(payload, dict) or set(payload) - {"action", "options"}:
-                raise ValueError("Invalid setup inspection request.")
-            return jsonify(setup_mgr.start_plan(payload.get("action"), payload.get("options")))
+        with state.action_lock:
+            state.assert_idle_for("setup-plan")
+            payload = _json_body(allowed={"action", "options"}, error="Invalid setup inspection request.")
+            return jsonify(state.setup_mgr.start_plan(payload.get("action"), payload.get("options")))
 
     @app.post("/api/setup/execute")
     def setup_execute():
-        with action_lock:
-            _assert_idle_for("setup-execute")
-            payload = request.get_json(silent=True)
-            if not isinstance(payload, dict) or set(payload) - {"action", "confirmed", "elevation"}:
-                raise ValueError("Invalid setup execution request.")
+        with state.action_lock:
+            state.assert_idle_for("setup-execute")
+            payload = _json_body(allowed={"action", "confirmed", "elevation"},
+                                 error="Invalid setup execution request.")
             confirmed = payload.get("confirmed", False)
             if type(confirmed) is not bool:
                 raise ValueError("Expected a checkbox value.")
             elevation = payload.get("elevation", "")
             if not isinstance(elevation, str):
                 raise ValueError("Unsupported elevation mode.")
-            return jsonify(setup_mgr.start_execute(payload.get("action"), confirmed=confirmed, elevation=elevation))
+            return jsonify(state.setup_mgr.start_execute(
+                payload.get("action"), confirmed=confirmed, elevation=elevation
+            ))
 
     @app.get("/api/setup/job")
     def setup_job():
-        return jsonify(setup_mgr.snapshot(after=request.args.get("after", 0)))
+        return jsonify(state.setup_mgr.snapshot(after=request.args.get("after", 0)))
 
     @app.post("/api/setup/cancel")
     def setup_cancel():
-        return jsonify(setup_mgr.cancel())
+        return jsonify(state.setup_mgr.cancel())
 
     @app.get("/api/setup/logs")
     def setup_logs():
-        return jsonify(setup_mgr.read_logs(request.args.get("file", "")))
+        return jsonify(state.setup_mgr.read_logs(request.args.get("file", "")))
 
     @app.post("/api/presets")
     def save():
-        nonlocal document, load_error
-        with action_lock:
-            document = save_document(config_path, change_preset(document, request.get_json()))
-            load_error = ""
-            return jsonify(document=document)
+        with state.action_lock:
+            state.document = save_document(state.config_path, change_preset(state.document, request.get_json()))
+            state.load_error = ""
+            return jsonify(document=state.document)
 
     @app.get("/api/presets/export")
     def export():
-        with action_lock:
-            backup = export_presets(document)
-            compact = json.dumps({"data": backup, "revision": document["revision"]},
+        with state.action_lock:
+            backup = export_presets(state.document)
+            compact = json.dumps({"data": backup, "revision": state.document["revision"]},
                                  separators=(",", ":"), ensure_ascii=False).encode("utf-8")
             response = jsonify(backup)
             if len(compact) > IMPORT_MAX_BYTES:
@@ -337,14 +365,13 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
 
     @app.post("/api/presets/import")
     def import_backup():
-        nonlocal document, load_error
         request.max_content_length = IMPORT_MAX_BYTES
-        with action_lock:
-            added = import_presets(document, request.get_json())
-            count = len(added["presets"]) - len(document["presets"])
-            document = save_document(config_path, added)
-            load_error = ""
-            return jsonify(document=document, imported=count)
+        with state.action_lock:
+            added = import_presets(state.document, request.get_json())
+            count = len(added["presets"]) - len(state.document["presets"])
+            state.document = save_document(state.config_path, added)
+            state.load_error = ""
+            return jsonify(document=state.document, imported=count)
 
     @app.get("/api/browse")
     def browse():
@@ -358,88 +385,83 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
         display = subprocess.list2cmdline(command) if os.name == "nt" else shlex.join(command)
         return jsonify(command=display)
 
-    def _require_ready_pid(pid):
-        snapshot = manager.snapshot()
-        if snapshot.get("state") != "ready" or snapshot.get("pid") != pid:
-            abort(409, "The running Gufo server changed. Refresh the server state and try again.")
-
     @app.get("/api/lora-adapters")
     def lora_adapters():
         raw_pid = request.args.get("pid", "")
         if not raw_pid or not raw_pid.isascii() or not raw_pid.isdigit() or int(raw_pid) <= 0:
             raise ValueError("pid: provide the running Gufo server's positive PID.")
         pid = int(raw_pid)
-        with action_lock:
-            _require_ready_pid(pid)
+        with state.action_lock:
+            state.require_ready_pid(pid)
             try:
-                rows = manager.get_lora_adapters(pid)
+                rows = state.manager.get_lora_adapters(pid)
             except AdapterRequestError as exc:
                 return jsonify(error=exc.message), exc.status
             return jsonify(pid=pid, adapters=rows)
 
     @app.post("/api/lora-adapters")
     def update_lora_adapters():
-        payload = request.get_json(silent=True)
-        if not isinstance(payload, dict) or set(payload) != {"pid", "adapters"}:
-            raise ValueError("Provide the running Gufo server's PID and an explicit adapters array.")
+        payload = _json_body(
+            allowed={"pid", "adapters"}, required={"pid", "adapters"},
+            error="Provide the running Gufo server's PID and an explicit adapters array.",
+        )
         pid = payload["pid"]
         if type(pid) is not int or pid <= 0:
             raise ValueError("pid: provide a positive whole number.")
         adapters = _validate_live_adapters(payload["adapters"])
-        with action_lock:
-            _require_ready_pid(pid)
+        with state.action_lock:
+            state.require_ready_pid(pid)
             try:
-                acknowledgement = manager.post_lora_adapters(pid, adapters)
+                acknowledgement = state.manager.post_lora_adapters(pid, adapters)
             except AdapterRequestError as exc:
                 return jsonify(error=exc.message), exc.status
             return jsonify(acknowledgement)
 
     @app.get("/api/status")
     def status():
-        with status_lock:
-            return jsonify(manager.snapshot() | {"running": running})
+        with state.status_lock:
+            return jsonify(state.manager.snapshot() | {"running": state.running})
 
     @app.post("/api/start")
     def start():
-        nonlocal running
-        with action_lock:
-            if shutting_down or exit_event.is_set():
+        with state.action_lock:
+            if state.shutting_down or state.exit_event.is_set():
                 abort(503, "The launcher is shutting down.")
-            _assert_idle_for("server")
-            payload = request.get_json()
-            if not isinstance(payload, dict) or set(payload) != {"settings", "preset_id"}:
-                raise ValueError("Provide launch settings and the selected preset.")
-            preset = find_preset(document, payload["preset_id"])
+            state.assert_idle_for("server")
+            payload = _json_body(
+                allowed={"settings", "preset_id"}, required={"settings", "preset_id"},
+                silent=False, error="Provide launch settings and the selected preset.",
+            )
+            preset = find_preset(state.document, payload["preset_id"])
             values = validate_settings(payload["settings"])
-            if values["port"] == ui_port:
+            if values["port"] == state.ui_port:
                 raise ValueError("The Gufo API and launcher need different ports (defaults: 8080 and 8090).")
             command = build_command(values, check_files=True,
                                     extension_info=inspect_executable(values["executable"]))
             launch = {"preset_id": preset["id"], "preset_name": preset["name"],
-                      "modified": values != resolved_settings(document, preset["id"]),
+                      "modified": values != resolved_settings(state.document, preset["id"]),
                       "settings": values}
-            with status_lock:
-                state = manager.start(command, values["port"], values["served_model_name"], host=values["host"])
-                running = launch
-            return jsonify(state | {"running": running})
+            with state.status_lock:
+                snapshot = state.manager.start(command, values["port"], values["served_model_name"], host=values["host"])
+                state.running = launch
+            return jsonify(snapshot | {"running": state.running})
 
     @app.post("/api/stop")
     def stop():
-        with action_lock:
-            return jsonify(manager.stop() | {"running": running})
+        with state.action_lock:
+            return jsonify(state.manager.stop() | {"running": state.running})
 
     @app.post("/api/exit")
     def exit_launcher():
-        nonlocal shutting_down
-        with action_lock:
-            setup_mgr.cancel()
-            ext_manager.cancel()
-            stopped = manager.stop()
+        with state.action_lock:
+            state.setup_mgr.cancel()
+            state.ext_manager.cancel()
+            stopped = state.manager.stop()
             if stopped["state"] != "stopped":
                 abort(503, stopped.get("error") or "Gufo is still running; try Stop again.")
-            shutting_down = True
+            state.shutting_down = True
             # Allow the acknowledgement to reach the browser before closing HTTP.
-            threading.Timer(0.3, exit_event.set).start()
+            threading.Timer(0.3, state.exit_event.set).start()
             return jsonify(stopped=True)
 
     return app
