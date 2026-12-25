@@ -27,6 +27,7 @@ $env:GUFO_VCVARS = Join-Path $VisualStudio "VC\Auxiliary\Build\vcvars64.bat"
 if (-not (Test-Path -LiteralPath $env:GUFO_VCVARS)) { throw "Visual Studio C++ x64 tools were not found. Run Install Gufo in launch-gui.bat (Setup tab) or tools\windows\setup.ps1 first." }
 $env:GUFO_CMAKE = (Get-Command cmake.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $env:GUFO_NINJA = (Get-Command $Ninja -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+$env:GUFO_PYTHON = (Get-Command $Python -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $env:GUFO_BUILD_JOBS = "$Jobs"
 $env:GUFO_BUILD_DIR = Join-Path $source "build\windows-release"
 $env:GUFO_POWERSHELL = (Get-Process -Id $PID).Path
@@ -52,7 +53,11 @@ function Clear-StaleLoomBuild([string]$BuildPath, [string]$TargetRevision) {
   $loomDir = Join-Path $BuildPath "loom"
   if (-not $TargetRevision -or -not (Test-Path -LiteralPath (Join-Path $loomDir "b"))) { return }
   $stampFile = Join-Path $loomDir ".gufo-gui-hrx-revision"
-  $urlInfo = Join-Path $loomDir "src\gufo_loom_runtime-stamp\gufo_loom_runtime-urlinfo.txt"
+  $urlInfoCandidates = @(
+    (Join-Path $loomDir "src\gufo_loom_upstream-stamp\gufo_loom_upstream-urlinfo.txt"),
+    (Join-Path $loomDir "src\gufo_loom_runtime-stamp\gufo_loom_runtime-urlinfo.txt")
+  )
+  $urlInfo = $urlInfoCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
   $reason = ""
   $recorded = ""
   if (Test-Path -LiteralPath $stampFile) {
@@ -62,7 +67,7 @@ function Clear-StaleLoomBuild([string]$BuildPath, [string]$TargetRevision) {
       $reason = "previous revision $recorded != $TargetRevision"
     }
   }
-  if (-not $reason -and (Test-Path -LiteralPath $urlInfo)) {
+  if (-not $reason -and $urlInfo) {
     foreach ($line in (Get-Content -LiteralPath $urlInfo)) {
       if ($line -match '^url\(s\)=.*/([A-Za-z0-9._-]+)\.tar\.gz\s*$') {
         if ($Matches[1] -ne $TargetRevision) {
