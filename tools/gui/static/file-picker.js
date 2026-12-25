@@ -1,4 +1,4 @@
-import { text } from "./i18n.js";
+import { text, errorTemplate, errorParams } from "./i18n.js";
 import { $, api } from "./api.js";
 
 function cleanPath(value) {
@@ -61,7 +61,7 @@ export function initFilePicker(homeFolder) {
       if (nextIndex !== -1) return browse(fallbacks[nextIndex], fallbacks.slice(nextIndex + 1));
       listing = null;
       text($("picker-entries"), "");
-      text($("picker-error"), error.message);
+      text($("picker-error"), errorTemplate(error), errorParams(error));
       return false;
     }
   }

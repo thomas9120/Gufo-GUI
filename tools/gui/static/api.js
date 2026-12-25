@@ -23,8 +23,19 @@ export async function apiWithHeaders(path, body) {
   // Errors from the HTTP server itself, such as an oversized body, are plain text.
   const result = await response.json().catch(() => null);
   if (!response.ok || !result) {
+    const template = typeof result?.template === "string" ? result.template : null;
+    const params = result?.params && typeof result.params === "object" && !Array.isArray(result.params)
+      ? result.params
+      : null;
     const error = new Error(result?.error || `Request failed (${response.status})`);
     error.status = response.status;
+    if (template) {
+      error.i18nKey = template;
+      error.i18nValues = params || {};
+    } else if (!result?.error) {
+      error.i18nKey = "Request failed ({status})";
+      error.i18nValues = { status: response.status };
+    }
     throw error;
   }
   return { data: result, headers: response.headers };

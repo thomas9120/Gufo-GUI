@@ -237,6 +237,66 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(rejected.exception.code, 400)
             self.assertIn("not a Gufo preset backup", json.loads(rejected.exception.read())["error"])
 
+    def test_localized_errors_return_template_and_params(self):
+        bad_range = self.client.post("/api/preview", json=DEFAULTS | {"context": -5}, headers=self.headers)
+        self.assertEqual(bad_range.status_code, 400)
+        self.assertEqual(bad_range.json["template"], "{field}: enter a whole number from {low} to {high}.")
+        self.assertEqual(bad_range.json["params"], {"field": "context", "low": 0, "high": 2**32 - 1})
+        self.assertEqual(bad_range.json["error"], f"context: enter a whole number from 0 to {2**32 - 1}.")
+
+        bad_adapter = self.client.post(
+            "/api/preview",
+            json=DEFAULTS | {"lora_adapters": [{"path": str(self.root / "a.gguf"), "scale": "nope"}]},
+            headers=self.headers,
+        )
+        self.assertEqual(bad_adapter.status_code, 400)
+        self.assertEqual(bad_adapter.json["template"], "{field}: enter a number.")
+        self.assertEqual(bad_adapter.json["params"], {
+            "field": {"template": "Text adapter #{index} scale", "params": {"index": 0}},
+        })
+        self.assertEqual(bad_adapter.json["error"], "Text adapter #0 scale: enter a number.")
+
+        corrupt_path = self.root / "corrupt.json"
+        corrupt_path.write_text(json.dumps({
+            "version": 2, "revision": 0,
+            "launcher": {"executable": "", "models_dir": "", "host": "127.0.0.1", "port": 8080},
+            "selected_preset": "default", "presets": [],
+        }), encoding="utf-8")
+        corrupt_app = create_app(corrupt_path, self.manager, threading.Event())
+        corrupt_client = corrupt_app.test_client()
+        token = re.search(r'name="gufo-token" content="([^"]+)"', corrupt_client.get("/").text).group(1)
+        settings = corrupt_client.get("/api/settings", headers={"X-Gufo-Token": token}).json
+        self.assertIn("Keep between 1 and 100 presets.", settings["warning"])
+        self.assertEqual(settings["warning_i18n"], {
+            "template": "Cannot read saved settings at {path}: {detail}",
+            "params": {
+                "path": str(corrupt_path),
+                "detail": {"template": "Keep between 1 and {count} presets.", "params": {"count": 100}},
+            },
+        })
+
+        class FailingStopManager:
+            def stop(self):
+                return {
+                    "state": "failed",
+                    "error": "Gufo could not be stopped; try Stop again. access denied",
+                    "error_i18n": {
+                        "template": "Gufo could not be stopped; try Stop again. {detail}",
+                        "params": {"detail": "access denied"},
+                    },
+                }
+
+        failing_app = create_app(self.root / "exit.json", FailingStopManager(), threading.Event())
+        failing_client = failing_app.test_client()
+        exit_token = re.search(r'name="gufo-token" content="([^"]+)"', failing_client.get("/").text).group(1)
+        exit_response = failing_client.post("/api/exit", headers={"X-Gufo-Token": exit_token})
+        self.assertEqual(exit_response.status_code, 503)
+        self.assertEqual(exit_response.json, {
+            "error": "Gufo could not be stopped; try Stop again. access denied",
+            "template": "Gufo could not be stopped; try Stop again. {detail}",
+            "params": {"detail": "access denied"},
+        })
+
 
 if __name__ == "__main__":
     unittest.main()

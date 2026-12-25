@@ -3,6 +3,7 @@
 import ast
 from collections import Counter
 from html.parser import HTMLParser
+import json
 from pathlib import Path
 import re
 import sys
@@ -240,6 +241,40 @@ class GuiContractsTest(unittest.TestCase):
                             and isinstance(node.value, ast.Name) and node.value.id == "sys"):
                         mutators.append(f"{rel}:{node.lineno}")
         self.assertEqual(mutators, [], f"Unexpected sys.path access in: {mutators}")
+
+    def test_localized_error_templates_exist_in_zh_cn(self):
+        zh_text = (ROOT / "tools/gui/static/locales/zh-CN.js").read_text(encoding="utf-8")
+        zh_keys = {
+            json.loads(f'"{m.group(1)}"')
+            for m in re.finditer(r'"((?:\\.|[^"\\])*)"\s*:\s*"(?:\\.|[^"\\])*"', zh_text)
+        }
+        templates = []
+        unresolved = []
+
+        def collect_strings(expr, loc):
+            if isinstance(expr, ast.Constant) and isinstance(expr.value, str):
+                templates.append((loc, expr.value))
+            elif isinstance(expr, ast.IfExp):
+                collect_strings(expr.body, loc)
+                collect_strings(expr.orelse, loc)
+            else:
+                unresolved.append(f"{loc}: {ast.unparse(expr)}")
+
+        for path in sorted((ROOT / "tools/gui").glob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            rel = path.relative_to(ROOT).as_posix()
+            for node in ast.walk(tree):
+                if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                        and node.func.id in ("LocalizedError", "localized") and node.args):
+                    collect_strings(node.args[0], f"{rel}:{node.lineno}")
+        self.assertEqual(
+            unresolved, [],
+            "LocalizedError/localized calls must use string literals so zh-CN coverage can be verified:\n"
+            + "\n".join(unresolved),
+        )
+        self.assertGreaterEqual(len(templates), 30)
+        missing = [f"{loc}: {tmpl!r}" for loc, tmpl in templates if tmpl not in zh_keys]
+        self.assertEqual(missing, [], "LocalizedError templates missing from zh-CN.js:\n" + "\n".join(missing))
 
 
 if __name__ == "__main__":

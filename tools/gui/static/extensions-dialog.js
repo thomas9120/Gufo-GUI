@@ -1,4 +1,4 @@
-import { text, rawText } from "./i18n.js";
+import { text, rawText, errorTemplate, errorParams, errorDetail } from "./i18n.js";
 import { $, api } from "./api.js";
 import { ask } from "./dialogs.js";
 import { createPoller, JOB_STATUS_BADGES } from "./poller.js";
@@ -28,7 +28,7 @@ export function createExtensionsDialog({
       return runningJob();
     },
     onError(error) {
-      text($("ext-dialog-error"), error.message);
+      text($("ext-dialog-error"), errorTemplate(error), errorParams(error));
       return false;
     },
   });
@@ -205,7 +205,7 @@ export function createExtensionsDialog({
       if (version === catalogVersion) renderCatalog(catalog);
     } catch (error) {
       if (version === catalogVersion) {
-        text($("ext-dialog-error"), "Could not load extension catalog. {detail}", { detail: error.message });
+        text($("ext-dialog-error"), "Could not load extension catalog. {detail}", { detail: errorDetail(error) });
         text($("ext-catalog-list"), "No extensions reported.");
       }
     }
@@ -235,7 +235,7 @@ export function createExtensionsDialog({
       });
       renderJob(snap);
     } catch (error) {
-      text($("ext-dialog-error"), error.message);
+      text($("ext-dialog-error"), errorTemplate(error), errorParams(error));
     }
   }
 
@@ -247,7 +247,7 @@ export function createExtensionsDialog({
       if (name) payload.name = name;
       renderJob(await api("extensions/update", payload));
     } catch (error) {
-      text($("ext-dialog-error"), error.message);
+      text($("ext-dialog-error"), errorTemplate(error), errorParams(error));
     }
   }
 
@@ -257,7 +257,7 @@ export function createExtensionsDialog({
       lastNotifiedKey = "";
       renderJob(await api("extensions/remove", { executable: getExecutable(), name }));
     } catch (error) {
-      text($("ext-dialog-error"), error.message);
+      text($("ext-dialog-error"), errorTemplate(error), errorParams(error));
     }
   }
 
@@ -299,7 +299,7 @@ export function createExtensionsDialog({
     try {
       renderJob(await api("extensions/cancel", {}));
     } catch (error) {
-      text($("ext-dialog-error"), error.message);
+      text($("ext-dialog-error"), errorTemplate(error), errorParams(error));
     }
   });
 

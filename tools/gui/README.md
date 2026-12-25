@@ -190,36 +190,6 @@ command preview, and live defaults are not persisted across restarts.
 
 ## Development
 
-The launcher requires 64-bit Python 3.10+ and the packages in requirements.txt.
-`tools/windows/gui.ps1 -PrepareOnly` (or `tools/linux/gui.sh --prepare-only` on
-Linux) creates the isolated `build/gui-env`.
-To run directly, install the requirements in your environment and use
-`python tools/gui/server.py`. The backend also supports POSIX paths.
-
-```powershell
-.\build\gui-env\Scripts\python.exe -m unittest discover -s tests/tools -p "*_test.py"
-npm install --prefix build/gui-test-js --no-save --package-lock=false jsdom@26.1.0
-node --experimental-vm-modules --test tests/tools/gui_dom_test.mjs tests/tools/gui_runtime_dom_test.mjs
-```
-
-The Python tests cover persistence, command validation, filesystem selection,
-real child processes, local HTTP controls, default executable discovery and
-the Windows and Linux source/build scripts. Script tests run on their own
-platform with temporary checkouts and simulated builds; they do not install
-prerequisites or load models.
-DOM tests use Flask-rendered templates. Set `GUI_TEST_PYTHON` if the test Python
-is outside `build/gui-env`. DOM tests verify interactions, not browser layout.
-
-GitHub Actions runs [GUI checks](../../.github/workflows/gui-tests.yml) on
-Windows and Ubuntu for changes to GUI code, GUI tests, assets, or the workflow.
-The jobs use Python 3.10 and Node 22, run the `gui_*_test.py` backend suite,
-and run `gui_dom_test.mjs` (which also imports the runtime DOM tests).
-These checks use temporary settings and fake engine processes, without model
-weights or a GPU. Installer and platform-launcher checks remain in their
-separate workflow. The GUI workflow can also be started manually.
-
-The GUI was extracted from thomas9120/gufo-windows at commit
-`134ccfa0a05645be6fd1d5b6b6e4a871c17d49d8`, under the MIT license.
-Backend modules keep settings, presets, command construction, filesystem access,
-HTTP controls and process lifetime separate. Browser modules cover form editing,
-presets, file picking, runtime display, themes and English/Chinese localization.
+For the backend/frontend architecture map, contributor recipes (adding CLI
+flags, speculative modes, or model families), and local test/lint commands, see
+the [GUI development guide](../../docs/gui-development.md).

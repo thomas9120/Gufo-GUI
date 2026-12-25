@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from tools.gui.errors import LocalizedError, localized
 from tools.gui.files import check_gguf, check_model
 from tools.gui.models import MODEL_FAMILIES, SPECULATIVE_MODES
 from tools.gui.settings import ADAPTER_FLAGS, ADAPTER_INACTIVE_FLAG, ADAPTER_KINDS, FIELDS, validate_settings
@@ -49,10 +50,10 @@ def build_command(values, *, check_files=False, extension_info=None):
     settings = validate_settings(values)
     legacy_adapter_flags = sorted(set(settings["provider_options"]) & ADAPTER_FLAGS)
     if settings["lora_adapters"] and legacy_adapter_flags:
-        raise ValueError(
-            "Text adapters conflict with adapter flags in Extension options: "
-            + ", ".join(legacy_adapter_flags)
-            + ". Remove those flags from Extension options before using adapter rows."
+        raise LocalizedError(
+            "Text adapters conflict with adapter flags in Extension options: {flags}. "
+            "Remove those flags from Extension options before using adapter rows.",
+            flags=", ".join(legacy_adapter_flags),
         )
     option_specs = {
         opt["name"]: opt for opt in (extension_info or {}).get("options", [])
@@ -78,14 +79,17 @@ def build_command(values, *, check_files=False, extension_info=None):
             if isinstance(draft_path, str):
                 expanded = Path(draft_path).expanduser()
                 if not expanded.is_absolute():
-                    raise ValueError(f"{extension_flag}: use a full filesystem path.")
+                    raise LocalizedError("{field}: use a full filesystem path.", field=extension_flag)
                 if check_files and not expanded.exists():
-                    raise ValueError(f"{extension_flag}: select an existing file or folder.")
+                    raise LocalizedError("{field}: select an existing file or folder.", field=extension_flag)
                 provider_options[extension_flag] = str(expanded)
             else:
-                raise ValueError(f"{extension_flag}: use a full filesystem path.")
+                raise LocalizedError("{field}: use a full filesystem path.", field=extension_flag)
         elif check_files:
-            raise ValueError(f"{mode_spec['label']} draft: select an existing file or folder.")
+            raise LocalizedError(
+                "{field}: select an existing file or folder.",
+                field=mode_spec.get("field_label") or f"{mode_spec['label']} draft",
+            )
 
     draft = selected_draft(settings)
     family = MODEL_FAMILIES[settings["model_family"]]
@@ -107,38 +111,41 @@ def build_command(values, *, check_files=False, extension_info=None):
             if any(path.exists() and not path.is_dir() for path in (directory, *directory.parents)):
                 raise ValueError("Disk cache: choose a folder, not a file.")
         for index, row in enumerate(settings["lora_adapters"]):
-            check_gguf(row["path"], f"Text adapter #{index}", sharded=False)
+            check_gguf(row["path"], localized("Text adapter #{index}", index=index), sharded=False)
     provider_args = []
     for flag, value in provider_options.items():
         if flag in draft_options and settings["speculative"] != "off":
             meta = draft_options[flag]
             meta_mode = meta.get("mode") if isinstance(meta, dict) else None
             if meta_mode != settings["speculative"]:
-                raise ValueError(f"{flag}: set Speculative decoding to Off when using this extension's drafter.")
+                raise LocalizedError(
+                    "{field}: set Speculative decoding to Off when using this extension's drafter.",
+                    field=flag,
+                )
         spec = option_specs.get(flag)
         if spec:
             opt_type = spec.get("type")
             if opt_type == "boolean":
                 if type(value) is not bool:
-                    raise ValueError(f"{flag}: expected a checkbox value.")
+                    raise LocalizedError("{field}: expected a checkbox value.", field=flag)
             elif opt_type == "integer":
                 if type(value) is not int:
-                    raise ValueError(f"{flag}: enter a whole number.")
+                    raise LocalizedError("{field}: enter a whole number.", field=flag)
             elif opt_type == "number":
                 if type(value) not in (int, float):
-                    raise ValueError(f"{flag}: enter a number.")
+                    raise LocalizedError("{field}: enter a number.", field=flag)
             elif opt_type == "path":
                 if not isinstance(value, str):
-                    raise ValueError(f"{flag}: use a full filesystem path.")
+                    raise LocalizedError("{field}: use a full filesystem path.", field=flag)
                 expanded = Path(value).expanduser()
                 if not expanded.is_absolute():
-                    raise ValueError(f"{flag}: use a full filesystem path.")
+                    raise LocalizedError("{field}: use a full filesystem path.", field=flag)
                 if check_files and not expanded.exists():
-                    raise ValueError(f"{flag}: select an existing file or folder.")
+                    raise LocalizedError("{field}: select an existing file or folder.", field=flag)
                 value = str(expanded)
             elif opt_type == "string":
                 if not isinstance(value, str):
-                    raise ValueError(f"{flag}: enter a single line of text.")
+                    raise LocalizedError("{field}: enter a single line of text.", field=flag)
         if value is True:
             provider_args.append(flag)
         elif value is not False and value is not None and value != "":

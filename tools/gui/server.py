@@ -20,6 +20,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tools.gui.command import build_command
+from tools.gui.errors import LocalizedError, localized
 from tools.gui.extension_manager import ExtensionJobManager, list_catalog, parse_extension_source, validate_extension_name
 from tools.gui.extensions import clear_cache as clear_extensions_cache, inspect_executable
 from tools.gui.files import browse_directory
@@ -62,9 +63,9 @@ def _validate_live_adapters(raw):
         if type(ident) is not int or ident < 0:
             raise ValueError("adapters: IDs must be nonnegative whole numbers.")
         if ident in seen:
-            raise ValueError(f"adapters: duplicate ID {ident}.")
+            raise LocalizedError("adapters: duplicate ID {id}.", id=ident)
         seen.add(ident)
-        scale = validate_adapter_scale(entry["scale"], f"Adapter #{ident} scale")
+        scale = validate_adapter_scale(entry["scale"], localized("Adapter #{index} scale", index=ident))
         normalized.append({"id": ident, "scale": scale})
     return normalized
 
@@ -120,17 +121,20 @@ class AppState:
         try:
             self.document = load_document(config_path)
             self.load_error = ""
+            self.load_error_i18n = None
         except (ValueError, OSError) as exc:
-            self.document, self.load_error = new_document(), str(exc)
+            self.document = new_document()
+            self.load_error = str(exc)
+            self.load_error_i18n = exc.to_i18n() if isinstance(exc, LocalizedError) else None
 
     def resolve_extension_executable(self, payload, *, locked=False):
         if "executable" in payload:
             executable = payload["executable"]
             if not isinstance(executable, str) or any(ord(c) < 32 for c in executable):
-                raise ValueError("executable: enter a single line of text.")
+                raise LocalizedError("{field}: enter a single line of text.", field="executable")
             executable = executable.strip()
             if executable and not Path(executable).expanduser().is_absolute():
-                raise ValueError("executable: use a full filesystem path.")
+                raise LocalizedError("{field}: use a full filesystem path.", field="executable")
             return executable
         if locked:
             return resolved_settings(self.document)["executable"]
@@ -188,6 +192,8 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
     @app.errorhandler(ValueError)
     @app.errorhandler(OSError)
     def invalid_input(error):
+        if isinstance(error, LocalizedError):
+            return jsonify(error.to_payload()), 400
         return jsonify(error=str(error)), 400
 
     @app.errorhandler(HTTPException)
@@ -217,6 +223,7 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
                            extensions=inspect_executable(current["executable"]),
                            setup=state.setup_mgr.summary_for_settings(current["executable"]),
                            path=str(state.config_path), warning=state.load_error,
+                           warning_i18n=state.load_error_i18n,
                            saved=state.config_path.exists() and not state.load_error, home=str(Path.home()))
 
     @app.post("/api/extensions")
@@ -225,7 +232,7 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
                              error="Invalid extension inspection request.")
         refresh = payload.get("refresh", False)
         if type(refresh) is not bool:
-            raise ValueError("refresh: expected a checkbox value.")
+            raise LocalizedError("{field}: expected a checkbox value.", field="refresh")
         executable = state.resolve_extension_executable(payload)
         return jsonify(inspect_executable(executable, refresh=refresh))
 
@@ -347,6 +354,7 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
         with state.action_lock:
             state.document = save_document(state.config_path, change_preset(state.document, request.get_json()))
             state.load_error = ""
+            state.load_error_i18n = None
             return jsonify(document=state.document)
 
     @app.get("/api/presets/export")
@@ -371,6 +379,7 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
             count = len(added["presets"]) - len(state.document["presets"])
             state.document = save_document(state.config_path, added)
             state.load_error = ""
+            state.load_error_i18n = None
             return jsonify(document=state.document, imported=count)
 
     @app.get("/api/browse")
@@ -396,7 +405,7 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
             try:
                 rows = state.manager.get_lora_adapters(pid)
             except AdapterRequestError as exc:
-                return jsonify(error=exc.message), exc.status
+                return jsonify(exc.to_payload()), exc.status
             return jsonify(pid=pid, adapters=rows)
 
     @app.post("/api/lora-adapters")
@@ -414,7 +423,7 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
             try:
                 acknowledgement = state.manager.post_lora_adapters(pid, adapters)
             except AdapterRequestError as exc:
-                return jsonify(error=exc.message), exc.status
+                return jsonify(exc.to_payload()), exc.status
             return jsonify(acknowledgement)
 
     @app.get("/api/status")
@@ -459,7 +468,10 @@ def create_app(config_path, manager, exit_event, ui_port=8090, extension_manager
             state.ext_manager.cancel()
             stopped = state.manager.stop()
             if stopped["state"] != "stopped":
-                abort(503, stopped.get("error") or "Gufo is still running; try Stop again.")
+                message = stopped.get("error") or "Gufo is still running; try Stop again."
+                if stopped.get("error_i18n"):
+                    return jsonify({"error": message, **stopped["error_i18n"]}), 503
+                abort(503, message)
             state.shutting_down = True
             # Allow the acknowledgement to reach the browser before closing HTTP.
             threading.Timer(0.3, state.exit_event.set).start()

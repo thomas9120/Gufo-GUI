@@ -10,6 +10,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+from tests.tools.installer_plan_schema import assert_valid_plan
 
 
 def quote(value):
@@ -70,6 +71,18 @@ Assert ([IO.Path]::GetFullPath($tools.Xrt) -eq [IO.Path]::GetFullPath($config)) 
                 result = subprocess.run([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
                                         cwd=self.root, env=self.environment, capture_output=True, text=True, timeout=60)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def assert_generated_plans(self, filename="plan.json"):
+        found = 0
+        for index, name in enumerate(("powershell.exe", "pwsh.exe")):
+            if not shutil.which(name):
+                continue
+            plan_path = self.root / str(index) / filename
+            self.assertTrue(plan_path.is_file(), f"Expected plan JSON at {plan_path}")
+            plan = json.loads(plan_path.read_text(encoding="utf-8-sig"))
+            assert_valid_plan(plan, platform="windows")
+            found += 1
+        self.assertGreater(found, 0)
 
     def test_source_guard_accepts_upstream_and_rejects_fork_dirty_detached_and_wrong_branch(self):
         self.run_ps(r'''
@@ -181,6 +194,7 @@ $branch = $defaultBranch
 Resolve-GufoSource
 Assert ($repository -eq $otherRepo -and $branch -eq 'main') "Expected main after repo switch, got $repository ($branch)"
 ''')
+        self.assert_generated_plans()
 
     def test_clone_uses_official_main_and_preserves_existing_folders(self):
         self.run_ps(r'''
@@ -242,6 +256,7 @@ Assert (@($events | Where-Object { $_ -like '*windows-release\gufo.exe diagnose*
 $state = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json
 Assert ($state.GufoPath -eq $engineRoot) 'Custom source path not saved'
 ''')
+        self.assert_generated_plans()
 
     def test_update_rebuilds_installed_extensions_only_when_present(self):
         self.run_ps(r'''
@@ -349,6 +364,7 @@ Assert ($line.StartsWith('GUFO_EVENT ')) 'Missing event prefix'
 $event = $line.Substring(11) | ConvertFrom-Json
 Assert ($event.schema -eq 1 -and $event.phase -eq 'build') 'Invalid event'
 ''')
+        self.assert_generated_plans()
 
     def test_reused_vcpkg_fetches_a_new_manifest_baseline(self):
         self.run_ps(r'''

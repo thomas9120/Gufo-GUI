@@ -7,6 +7,7 @@ from pathlib import Path
 import tempfile
 import uuid
 
+from tools.gui.errors import LocalizedError
 from tools.gui.settings import validate_settings
 
 
@@ -57,7 +58,7 @@ def validate_document(document):
         raise ValueError("Invalid shared launcher settings.")
     presets = document["presets"]
     if not isinstance(presets, list) or not 1 <= len(presets) <= MAX_PRESETS:
-        raise ValueError(f"Keep between 1 and {MAX_PRESETS} presets.")
+        raise LocalizedError("Keep between 1 and {count} presets.", count=MAX_PRESETS)
     result = deepcopy(document)
     ids, names = set(), set()
     for preset in result["presets"]:
@@ -90,7 +91,8 @@ def load_document(path):
             return new_document(validate_settings(document["settings"]))
         return validate_document(document)
     except (ValueError, KeyError, TypeError) as exc:
-        raise ValueError(f"Cannot read saved settings at {path}: {exc}") from exc
+        detail = exc.to_localized() if isinstance(exc, LocalizedError) else str(exc)
+        raise LocalizedError("Cannot read saved settings at {path}: {detail}", path=str(path), detail=detail) from exc
 
 
 def save_document(path, document):
@@ -163,7 +165,7 @@ def import_presets(document, request):
         raise ValueError("This is not a Gufo preset backup file.")
     incoming = data["presets"]
     if not isinstance(incoming, list) or not 1 <= len(incoming) <= MAX_PRESETS:
-        raise ValueError(f"Keep between 1 and {MAX_PRESETS} presets.")
+        raise LocalizedError("Keep between 1 and {count} presets.", count=MAX_PRESETS)
     result = deepcopy(document)
     if len(result["presets"]) + len(incoming) > MAX_PRESETS:
         raise ValueError(f"Importing {len(incoming)} presets would exceed the limit of {MAX_PRESETS}.")
