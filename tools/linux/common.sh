@@ -304,7 +304,8 @@ detect_system_gufo() {
   command -v dpkg-query >/dev/null 2>&1 || return 0
   [[ -x $candidate ]] || return 0
   status=$(dpkg-query -W -f='${Status}' gufo 2>/dev/null) || return 0
-  [[ $status == "install ok installed" ]] || return 0
+  # The wanted action can vary (for example, hold); require ok/installed state.
+  [[ $status == *" ok installed" ]] || return 0
   owner=$(dpkg-query -S "$candidate" 2>/dev/null) || return 0
   [[ $owner == gufo:* ]] || return 0
   system_gufo=$candidate

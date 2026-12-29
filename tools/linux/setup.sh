@@ -48,7 +48,8 @@ print_setup_plan() {
   if is_official_gufo_repo "$repository"; then source_label="Official source"; fi
   printf '\n'
   info "Gufo setup plan"
-  if [[ -n $system_gufo ]]; then
+  if [[ -n $system_gufo && $engine_root == "$root/gufo" &&
+        $repository == "$default_repository" && $branch == "$default_branch" ]]; then
     printf '  Debian package: %s; use sudo apt update && sudo apt upgrade for engine updates.\n' "$system_gufo"
     printf '  Select %s in Launcher to use it; install gufo-extension-sdk for extensions.\n' "$system_gufo"
   fi

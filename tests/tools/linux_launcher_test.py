@@ -59,6 +59,9 @@ export PATH={shlex.quote(str(self.root))}:$PATH
 export TEST_STATUS='install ok installed' TEST_OWNER=gufo
 detect_system_gufo {shlex.quote(str(candidate))}
 [[ $system_gufo == {shlex.quote(str(candidate))} ]] || fail 'Package-owned binary was not detected'
+TEST_STATUS='hold ok installed'
+detect_system_gufo {shlex.quote(str(candidate))}
+[[ $system_gufo == {shlex.quote(str(candidate))} ]] || fail 'Held package was not detected'
 TEST_STATUS='deinstall ok config-files'
 detect_system_gufo {shlex.quote(str(candidate))}
 [[ -z $system_gufo ]] || fail 'Removed package was detected'
@@ -91,6 +94,13 @@ events=()
 setup_command() { events+=("$*"); }
 run_linux_update >/dev/null
 [[ ${events[0]} == *' pull '* ]] || fail 'Custom source update was blocked'
+engine_root="$root/gufo"
+repository=https://github.com/example/custom-fork.git
+branch=dev
+events=()
+run_linux_update >/dev/null
+[[ ${events[0]} == *' pull '* ]] || fail 'Custom fork/branch update was blocked'
+[[ ${events[0]} == *'https://github.com/example/custom-fork.git refs/heads/dev'* ]] || fail 'Custom fork/branch was not preserved'
 ''', script="update.sh")
 
     def test_setup_plan_includes_apt_guidance(self):
@@ -106,10 +116,19 @@ detect_setup_tools() {
   pkg_config_bin=/tools/pkg-config python_bin=$(command -v python3) rocm_path=/opt/rocm missing_system=()
 }
 detect_package_manager() { package_manager=(apt-get install -y); system_packages=(); }
+engine_root="$root/gufo"
 run_linux_setup --check-only >"$root/apt-setup.out"
 grep -q 'Debian package.*apt upgrade' "$root/apt-setup.out" || fail 'Missing APT update guidance'
 grep -q 'Build Gufo' "$root/apt-setup.out" || fail 'Setup source plan was changed'
 [[ ! -e $state_file ]] || fail 'APT preview wrote state'
+engine_root="$root/custom source"
+run_linux_setup --check-only >"$root/custom-apt-setup.out"
+! grep -q 'Debian package' "$root/custom-apt-setup.out" || fail 'APT guidance was shown for a custom source'
+engine_root="$root/gufo"
+repository=https://github.com/example/custom-fork.git
+branch=dev
+run_linux_setup --check-only >"$root/custom-fork-apt-setup.out"
+! grep -q 'Debian package' "$root/custom-fork-apt-setup.out" || fail 'APT guidance was shown for a custom fork/branch'
 ''')
 
     def test_toolchain_preflight_requires_rust_and_accepts_custom_xrt(self):
