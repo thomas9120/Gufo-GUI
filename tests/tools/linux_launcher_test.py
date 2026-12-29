@@ -41,6 +41,96 @@ export GUFO_INSTALLER_EVENTS=1
         plan = json.loads((self.root / "plan & space.json").read_text(encoding="utf-8"))
         assert_valid_plan(plan, platform="linux")
 
+    def test_system_gufo_detection_requires_package_ownership(self):
+        candidate = self.root / "system gufo"
+        candidate.write_text("#!/bin/sh\n", encoding="utf-8")
+        candidate.chmod(0o755)
+        dpkg = self.root / "dpkg-query"
+        dpkg.write_text(
+            "#!/bin/sh\n"
+            "if [ \"$1\" = -W ]; then printf '%s' \"${TEST_STATUS:-install ok installed}\"; exit 0; fi\n"
+            "if [ \"$1\" = -S ]; then printf '%s: %s\\n' \"${TEST_OWNER:-gufo}\" \"$2\"; exit 0; fi\n"
+            "exit 1\n",
+            encoding="utf-8",
+        )
+        dpkg.chmod(0o755)
+        self.run_bash(f"""
+export PATH={shlex.quote(str(self.root))}:$PATH
+export TEST_STATUS='install ok installed' TEST_OWNER=gufo
+detect_system_gufo {shlex.quote(str(candidate))}
+[[ $system_gufo == {shlex.quote(str(candidate))} ]] || fail 'Package-owned binary was not detected'
+TEST_STATUS='hold ok installed'
+detect_system_gufo {shlex.quote(str(candidate))}
+[[ $system_gufo == {shlex.quote(str(candidate))} ]] || fail 'Held package was not detected'
+TEST_STATUS='deinstall ok config-files'
+detect_system_gufo {shlex.quote(str(candidate))}
+[[ -z $system_gufo ]] || fail 'Removed package was detected'
+TEST_STATUS='install ok installed' TEST_OWNER=other
+detect_system_gufo {shlex.quote(str(candidate))}
+[[ -z $system_gufo ]] || fail 'Unowned binary was detected'
+""", script="common.sh")
+
+    def test_apt_package_blocks_default_git_update_but_preserves_custom_source(self):
+        self.run_bash(r'''
+detect_system_gufo() { system_gufo=/usr/bin/gufo; }
+resolve_engine_root() { :; }
+resolve_gufo_source() { :; }
+engine_root="$root/gufo"
+detect_setup_tools() { fail 'APT guard did not run before toolchain detection'; }
+reject '*apt update*apt upgrade*' run_linux_update --check-only
+engine_root="$root/custom source"
+detect_setup_tools() {
+  git_bin=/tools/git cmake_bin=/tools/cmake ninja_bin=/tools/ninja python_bin=$(command -v python3)
+  rocm_path=/opt/rocm missing_system=()
+}
+require_engine_toolchains() { :; }
+assert_engine_stopped() { :; }
+assert_gufo_source() { :; }
+save_setup_state() { :; }
+build_gufo() { events+=("build"); }
+verify_engine() { :; }
+update_installed_extensions() { :; }
+events=()
+setup_command() { events+=("$*"); }
+run_linux_update >/dev/null
+[[ ${events[0]} == *' pull '* ]] || fail 'Custom source update was blocked'
+engine_root="$root/gufo"
+repository=https://github.com/example/custom-fork.git
+branch=dev
+events=()
+run_linux_update >/dev/null
+[[ ${events[0]} == *' pull '* ]] || fail 'Custom fork/branch update was blocked'
+[[ ${events[0]} == *'https://github.com/example/custom-fork.git refs/heads/dev'* ]] || fail 'Custom fork/branch was not preserved'
+''', script="update.sh")
+
+    def test_setup_plan_includes_apt_guidance(self):
+        self.run_bash(r'''
+detect_system_gufo() { system_gufo=/usr/bin/gufo; }
+resolve_engine_root() { :; }
+resolve_gufo_source() { :; }
+assert_setup_machine() { :; }
+assert_engine_stopped() { :; }
+assert_setup_space() { :; }
+detect_setup_tools() {
+  git_bin=/tools/git cmake_bin=/tools/cmake ninja_bin=/tools/ninja cxx_bin=/tools/c++
+  pkg_config_bin=/tools/pkg-config python_bin=$(command -v python3) rocm_path=/opt/rocm missing_system=()
+}
+detect_package_manager() { package_manager=(apt-get install -y); system_packages=(); }
+engine_root="$root/gufo"
+run_linux_setup --check-only >"$root/apt-setup.out"
+grep -q 'Debian package.*apt upgrade' "$root/apt-setup.out" || fail 'Missing APT update guidance'
+grep -q 'Build Gufo' "$root/apt-setup.out" || fail 'Setup source plan was changed'
+[[ ! -e $state_file ]] || fail 'APT preview wrote state'
+engine_root="$root/custom source"
+run_linux_setup --check-only >"$root/custom-apt-setup.out"
+! grep -q 'Debian package' "$root/custom-apt-setup.out" || fail 'APT guidance was shown for a custom source'
+engine_root="$root/gufo"
+repository=https://github.com/example/custom-fork.git
+branch=dev
+run_linux_setup --check-only >"$root/custom-fork-apt-setup.out"
+! grep -q 'Debian package' "$root/custom-fork-apt-setup.out" || fail 'APT guidance was shown for a custom fork/branch'
+''')
+
     def test_toolchain_preflight_requires_rust_and_accepts_custom_xrt(self):
         self.run_bash(f"test_root=$root; source {shlex.quote(str(ROOT / 'tools/linux/common.sh'))}; root=$test_root\n" + r'''
 rustc_bin='' cargo_bin=''

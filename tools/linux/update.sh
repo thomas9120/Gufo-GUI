@@ -45,6 +45,11 @@ run_linux_update() {
   installer_phase inspect
   resolve_engine_root "$gufo_path"
   resolve_gufo_source "$gufo_repo" "$gufo_branch"
+  detect_system_gufo
+  if [[ -n $system_gufo && $engine_root == "$root/gufo" &&
+        $repository == "$default_repository" && $branch == "$default_branch" ]]; then
+    die "Debian package Gufo detected at $system_gufo. Use 'sudo apt update && sudo apt upgrade' instead; Git-based updates are disabled for the default checkout."
+  fi
   detect_setup_tools "$rocm"
   require_engine_toolchains
   [[ -n $rocm_path ]] || missing_system+=("ROCm development files")
