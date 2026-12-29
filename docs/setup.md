@@ -40,6 +40,18 @@ creates `build/gui-env` and installs its Python dependencies on first use. Keep
 `gufo.exe` beside its runtime DLLs and `rocblas`/`hipblaslt` folders on
 Windows; on Debian/Ubuntu install `python3-venv` if environment creation fails.
 
+### Debian APT installations
+
+If you installed Gufo from the [Debian APT repository](https://github.com/gufo-org/apt#install),
+select `/usr/bin/gufo` in **Launcher**. Use `sudo apt update && sudo apt upgrade`
+for engine updates; the default Linux Git updater stops with these instructions
+when it detects the package-owned binary. To build or update extensions, install
+the matching `gufo-extension-sdk` package and use `gufo extension install` or
+`gufo extension update`.
+
+The automatic updater guard applies to the default official checkout. A separately
+configured source folder, fork, or branch keeps its existing Git behavior.
+
 ## Folders and custom sources
 
 The GUI and engine have separate checkouts:

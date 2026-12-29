@@ -78,6 +78,10 @@ separately.
   present. Mismatched remotes, other branches, and dirty checkouts stop the
   operation; existing checkouts are never converted or reset. Choose a separate
   engine folder when switching between official Gufo and a fork.
+  For a Debian APT installation, use `sudo apt update && sudo apt upgrade`
+  instead; the default Linux updater stops with instructions when it detects the
+  package-owned `/usr/bin/gufo`. See the
+  [existing engine instructions](../../docs/setup.md#debian-apt-installations).
 - **Repair:** rerun setup against the existing revision, reusing downloads and
   build outputs. Missing GUI environments are recreated. It does not pull source
   or delete models/presets; it does not clean local changes automatically.

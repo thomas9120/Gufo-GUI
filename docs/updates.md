@@ -9,6 +9,8 @@ Open the **Setup** tab in the web UI and choose:
   official `main`), rebuilds, and verifies GPU startup. Local changes,
   untracked files, a different branch, or a divergent history stop the update;
   resolve them in the engine checkout before retrying.
+  For a Debian APT installation, use `sudo apt update && sudo apt upgrade`
+  instead; see [Debian APT installations](setup.md#debian-apt-installations).
 - **Update Gufo-GUI** — stop the engine first. Requires a clean GUI checkout on
   `main` with the official GUI origin. Click **Check for GUI updates** to see
   whether a newer revision is available on GitHub before applying. When started

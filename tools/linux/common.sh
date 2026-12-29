@@ -7,6 +7,7 @@ default_repository="https://github.com/gufo-org/gufo.git"
 default_branch="main"
 repository="$default_repository"
 branch="$default_branch"
+system_gufo=""
 preset="release"
 stop_label="Setup"
 jobs=4
@@ -293,6 +294,19 @@ detect_package_manager() {
     system_packages=()
     rocm_packages=""
   fi
+}
+
+# Set system_gufo only when the gufo package owns the executable.
+detect_system_gufo() {
+  local candidate=${1:-/usr/bin/gufo} status owner
+  system_gufo=""
+  command -v dpkg-query >/dev/null 2>&1 || return 0
+  [[ -x $candidate ]] || return 0
+  status=$(dpkg-query -W -f='${Status}' gufo 2>/dev/null) || return 0
+  [[ $status == "install ok installed" ]] || return 0
+  owner=$(dpkg-query -S "$candidate" 2>/dev/null) || return 0
+  [[ $owner == gufo:* ]] || return 0
+  system_gufo=$candidate
 }
 
 install_system_packages() {

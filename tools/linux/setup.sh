@@ -48,6 +48,10 @@ print_setup_plan() {
   if is_official_gufo_repo "$repository"; then source_label="Official source"; fi
   printf '\n'
   info "Gufo setup plan"
+  if [[ -n $system_gufo ]]; then
+    printf '  Debian package: %s; use sudo apt update && sudo apt upgrade for engine updates.\n' "$system_gufo"
+    printf '  Select %s in Launcher to use it; install gufo-extension-sdk for extensions.\n' "$system_gufo"
+  fi
   printf '  %s: %s (%s) -> %s\n' "$source_label" "$repository" "$branch" "$engine_root"
   for tool in "Git:$git_bin" "CMake:$cmake_bin" "Ninja:$ninja_bin" "C++ compiler:$cxx_bin" "pkg-config:$pkg_config_bin" "Python:$python_bin"; do
     [[ -z ${tool#*:} ]] || printf '  Reuse %s: %s\n' "${tool%%:*}" "${tool#*:}"
@@ -86,6 +90,7 @@ run_linux_setup() {
   assert_engine_stopped
   detect_setup_tools "$rocm"
   detect_package_manager
+  detect_system_gufo
   if [[ -n $git_bin && -e $engine_root/.git ]]; then assert_gufo_source "$git_bin"; fi
   print_setup_plan
   [[ -e $engine_root/build/$preset ]] || fresh=25
