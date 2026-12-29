@@ -297,6 +297,7 @@ detect_package_manager() {
 }
 
 # Set system_gufo only when the gufo package owns the executable.
+# shellcheck disable=SC2034  # system_gufo is consumed by setup.sh and update.sh after sourcing common.sh.
 detect_system_gufo() {
   local candidate=${1:-/usr/bin/gufo} status owner
   system_gufo=""
