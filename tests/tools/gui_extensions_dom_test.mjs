@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { setup, edit, tick } from "./gui_dom_helpers.mjs";
 
-test("extension options render dynamically, track dirty state, clear draft options on model change, and preserve unknown saved flags", async (t) => {
+test("extension options render dynamically, track dirty state, preserve draft options on model change, and preserve unknown saved flags", async (t) => {
   const env = await setup(t);
   const { createSettingsForm, sameSettings } = await env.use("settings-form.js");
   const { initFilePicker } = await env.use("file-picker.js");
@@ -70,9 +70,9 @@ test("extension options render dynamically, track dirty state, clear draft optio
   assert.equal(sameSettings(saved, env.initial.settings), false);
   assert.equal(sameSettings(saved, structuredClone(saved)), true);
 
-  // Changing the main model clears extension draft_options (--dfly-model) while keeping other options.
+  // Changing the main model keeps extension draft options (--dfly-model) and other options.
   edit(env, "model", "C:\\models\\another.gguf");
-  assert.equal(form.values().provider_options["--dfly-model"], undefined);
+  assert.equal(form.values().provider_options["--dfly-model"], "C:\\models\\dfly2");
   assert.equal(form.values().provider_options["--dfly-draft-tokens"], 5);
   assert.equal(form.values().provider_options["--enable-fast"], true);
 
@@ -132,6 +132,12 @@ test("DFly appears as a speculative drafter and preserves its path in presets", 
   form.apply(values);
   assert.equal(env.$("speculative").value, "dfly");
   assert.equal(env.$("dfly_model").value, "C:\\models\\dfly2");
+
+  // Changing the main model keeps the active DFly draft and mode.
+  edit(env, "model", "C:\\models\\another.gguf");
+  assert.equal(env.$("speculative").value, "dfly");
+  assert.equal(env.$("dfly_model").value, "C:\\models\\dfly2");
+  assert.equal(form.values().provider_options["--dfly-model"], undefined);
 
   edit(env, "speculative", "off");
   values = form.values();
