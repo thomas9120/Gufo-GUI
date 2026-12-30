@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { setup, edit, tick } from "./gui_dom_helpers.mjs";
 
-test("restoring a preset keeps sidecars; changing its model clears them", async (t) => {
+test("restoring a preset keeps sidecars; changing its model keeps related selections", async (t) => {
   const env = await setup(t);
   const { createSettingsForm } = await env.use("settings-form.js");
   const { settings, families, modes } = env.initial;
@@ -13,14 +13,43 @@ test("restoring a preset keeps sidecars; changing its model clears them", async 
   assert.equal(form.values().mtp_model, values.mtp_model);
   assert.equal(form.values().mmproj, values.mmproj);
   assert.equal(env.$("draft_tokens"), null);
+  // Switching to a family without the current mode drops that mode and its draft,
+  // but keeps unrelated settings such as the projector.
   edit(env, "model_family", "qwen38_27b");
   assert.equal(form.values().speculative, "off");
+  assert.equal(form.values().mtp_model, "");
+  assert.equal(form.values().mmproj, values.mmproj);
   assert.equal(form.values().temperature, 0.42);
   assert.deepEqual(Array.from(env.$("speculative").options, (option) => option.value), ["off", "dflash2"]);
   form.apply(values);
+  // Switching main model within the same family keeps the drafter, projector,
+  // and speculative mode: quantizations of a family share them.
   edit(env, "model", "C:\\different.gguf");
-  for (const key of ["mtp_model", "dflash_model", "mmproj"]) assert.equal(form.values()[key], "");
+  assert.equal(form.values().mtp_model, values.mtp_model);
+  assert.equal(form.values().mmproj, values.mmproj);
+  assert.equal(form.values().speculative, "mtp");
+});
+
+test("family switch drops drafts for unsupported modes, including inactive ones", async (t) => {
+  const env = await setup(t);
+  const { createSettingsForm } = await env.use("settings-form.js");
+  const { settings, families, modes } = env.initial;
+  const form = createSettingsForm(settings, families, modes, () => {});
+
+  // An inactive draft for a mode the new family does not support.
+  form.apply({ ...settings, model_family: "qwen38_flash_next", model: "C:\\main.gguf",
+    mtp_model: "C:\\draft.gguf", speculative: "off" });
+  edit(env, "model_family", "qwen38_27b");
+  assert.equal(form.values().mtp_model, "");
   assert.equal(form.values().speculative, "off");
+
+  // Supported-but-inactive drafts survive; only unsupported ones drop.
+  form.apply({ ...settings, model_family: "qwen4_35b_a3b", model: "C:\\main.gguf",
+    mtp_model: "C:\\mtp.gguf", dflash_model: "C:\\dflash.gguf", speculative: "mtp" });
+  edit(env, "model_family", "qwen38_27b");
+  assert.equal(form.values().speculative, "off");
+  assert.equal(form.values().mtp_model, "");
+  assert.equal(form.values().dflash_model, "C:\\dflash.gguf");
 });
 
 test("thinking budget survives preset switches and thinking toggles", async (t) => {
@@ -74,7 +103,7 @@ test("reasoning preservation and disk caching restore independently of thinking"
   assert.equal(env.$("disk-cache-options").disabled, false);
 });
 
-test("file picker selection follows the same model-change rules", async (t) => {
+test("file picker selection keeps related selections when changing the main model", async (t) => {
   const env = await setup(t);
   const { createSettingsForm } = await env.use("settings-form.js");
   const { initFilePicker } = await env.use("file-picker.js");
@@ -86,8 +115,8 @@ test("file picker selection follows the same model-change rules", async (t) => {
   env.window.document.querySelector('[data-browse="model"]').click(); await tick();
   env.$("picker-entries").querySelector("button").click();
   assert.equal(form.values().model, "C:\\new.gguf");
-  assert.equal(form.values().mtp_model, "");
-  assert.equal(form.values().speculative, "off");
+  assert.equal(form.values().mtp_model, "C:\\old-mtp.gguf");
+  assert.equal(form.values().speculative, "mtp");
   assert.equal(env.$("file-dialog").open, false);
 });
 
@@ -258,12 +287,15 @@ test("DSpark, reasoning levels and RAM off survive form restoration", async (t) 
   assert.equal(form.values().cache_ram_gib, 8);
   env.$("cache_ram_off").click();
   assert.equal(env.$("cache_ram_gib").disabled, false);
+  // Switching main model within the same family keeps the support model.
   edit(env, "model", "C:/models/other.gguf");
-  assert.equal(form.values().dspark_model, "");
-  assert.equal(form.values().speculative, "off");
+  assert.equal(form.values().dspark_model, values.dspark_model);
+  assert.equal(form.values().speculative, "dspark");
   form.apply(values);
+  // Switching to a family without DSpark drops the mode and its support model.
   edit(env, "model_family", "qwen38_27b");
   assert.equal(form.values().speculative, "off");
+  assert.equal(form.values().dspark_model, "");
 });
 
 test("DeepSeek V4.1 Flash shows 1214 guidance, projector hint, thinking hint, and Chinese translations", async (t) => {

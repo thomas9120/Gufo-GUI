@@ -33,7 +33,6 @@ export function createSettingsForm(initial, families, modes, onEdit, initialExte
   const element = $("settings-form");
   const scalarKeys = Object.keys(initial).filter((key) => key !== "provider_options" && key !== "lora_adapters");
   const speculativeFileFields = Object.values(modes).map((spec) => spec.file_field).filter(Boolean);
-  let previousModel = initial.model;
   let previousFamily = initial.model_family;
   let previousMode = initial.speculative;
 
@@ -182,7 +181,6 @@ export function createSettingsForm(initial, families, modes, onEdit, initialExte
     adapterRows.render(settings.lora_adapters || []);
     providerOptions.setValues(settings.provider_options);
     providerOptions.render();
-    previousModel = settings.model;
     previousFamily = settings.model_family;
     previousMode = $("speculative").value;
     update();
@@ -213,24 +211,24 @@ export function createSettingsForm(initial, families, modes, onEdit, initialExte
       if (input?.value) $(nextSpec.file_field).value = input.value;
     }
     if (previousMode !== nextMode) clearExtensionDraft(previousMode);
-    if ($("model").value !== previousModel) {
-      for (const key of [...speculativeFileFields, "mmproj"]) $(key).value = "";
-      $("speculative").value = "off";
-      providerOptions.clearAllDraftInputs();
-      previousModel = $("model").value;
-    }
+    // Changing the main model keeps the draft, projector, and speculative mode:
+    // quantizations of a family share them, and a family change below already
+    // drops modes the new family does not support.
     providerOptions.syncValues();
     if ($("model_family").value !== previousFamily) {
       const settings = values();
       const family = families[settings.model_family];
-      if (!family.speculative.includes(settings.speculative)) {
-        const spec = modes[settings.speculative];
-        if (spec?.draft_flag && spec.file_field) settings[spec.file_field] = "";
+      // Drop drafts the new family cannot use, whether or not the mode is
+      // active: hidden fields for inactive modes would otherwise linger
+      // in saved presets. Supported-but-inactive drafts are kept.
+      for (const [mode, spec] of Object.entries(modes)) {
+        if (family.speculative.includes(mode) || !spec?.file_field) continue;
+        settings[spec.file_field] = "";
         for (const [flag, meta] of Object.entries(providerOptions.getInfo()?.draft_options || {})) {
-          if (meta?.mode === settings.speculative) delete settings.provider_options[flag];
+          if (meta?.mode === mode) delete settings.provider_options[flag];
         }
-        settings.speculative = "off";
       }
+      if (!family.speculative.includes(settings.speculative)) settings.speculative = "off";
       if (!family.reasoning_effort.includes(settings.reasoning_effort)) settings.reasoning_effort = "auto";
       apply(settings);
     }

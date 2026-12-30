@@ -55,16 +55,6 @@ export function createProviderOptions({ element, initialExtensions, initialValue
     }
   }
 
-  function clearAllDraftInputs() {
-    for (const flag of Object.keys(extensionInfo?.draft_options || {})) {
-      const input = element.querySelector(`[data-provider-option="${flag}"]`);
-      if (input) {
-        if (input.type === "checkbox") input.checked = false;
-        else input.value = "";
-      }
-    }
-  }
-
   function renderSummary() {
     const summary = $("extensions-summary");
     const warning = $("extensions-warning");
@@ -275,7 +265,6 @@ export function createProviderOptions({ element, initialExtensions, initialValue
     },
     draftModes,
     clearDraftFlagsForMode,
-    clearAllDraftInputs,
     renderSummary,
     render,
     updateVisibility,
